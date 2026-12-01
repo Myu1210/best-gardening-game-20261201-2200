@@ -1,0 +1,73 @@
+# Sunny Plot, a cozy gardening game
+
+[![make.fun](https://make.fun/badge/best-gardening-game-20261201-2200.svg)](https://make.fun/c/best-gardening-game-20261201-2200)
+[![rank](https://make.fun/badge/best-gardening-game-20261201-2200/rank.svg)](https://make.fun/c/best-gardening-game-20261201-2200)
+[![reward](https://make.fun/badge/best-gardening-game-20261201-2200/reward.svg)](https://make.fun/c/best-gardening-game-20261201-2200)
+
+Sunny Plot is a cozy gardening game built for the make.fun competition
+[best-gardening-game-20261201-2200](https://make.fun/c/best-gardening-game-20261201-2200)
+("Make the best gardening game", Games, $100 pot shared by the top 50).
+
+## How to play
+
+You tend a garden of 15 soil beds across 4 seasons of 7 days each (28 days
+in all). Plant seeds, water them, watch them grow through 4 stages, and
+harvest 12 crops before the end of day 28 to win.
+
+- Move: arrow keys or WASD (W also waters, so use the arrows to walk up),
+  or click a spot to walk there.
+- Select a seed: keys 1-4, or click a seed packet. Shift+click a packet to
+  buy more seeds with coins.
+- Plant: stand next to a bed and press Space, or click the bed.
+- Water: press W, or hold the mouse on a bed. Watered soil turns dark.
+- Harvest: press E on a mature crop, or click it. Mature crops glow gold.
+- Pull weeds: press Q, or click a weedy bed.
+- Pause: P or Esc. Mute: M. Space restarts after the season ends.
+
+Each crop has a favourite season (Carrot in Spring, Tomato and Sunflower in
+Summer, Pumpkin in Autumn) and grows one extra stage on a watered day in
+that season. Carrots mature in 2 days, Tomatoes and Sunflowers in 3,
+Pumpkins in 4. Harvests pay coins: Carrot 5, Sunflower 7, Tomato 8,
+Pumpkin 12.
+
+## How to run it
+
+No build step, no network. Serve the `game/` folder with any static server:
+
+```sh
+node serve.ts
+```
+
+Then open http://localhost:8080 in desktop Chrome. Or open `game/index.html`
+through any static file server.
+
+## How it is built
+
+Plain Canvas 2D, no libraries, no external assets, all art drawn in code
+and all sounds synthesized with WebAudio. The source is split into files
+with one clear job each:
+
+- `game/src/config.js` — every tuning number and colour
+- `game/src/random.js` — seeded RNG (mulberry32)
+- `game/src/world.js` — rules and state only (beds, crops, water, weeds,
+  days, seasons, goal)
+- `game/src/input.js` — keyboard and pointer input
+- `game/src/render.js` — all drawing (garden, gardener with watering can,
+  HUD calendar, inventory)
+- `game/src/sound.js` — synthesized sound effects
+- `game/src/shots.js` — staged screenshot scenes, played by the real rules
+- `game/src/main.js` — boot and the fixed-step game loop
+
+`main.ts` (Node 22, standard library only) copies `game/` and
+`screenshots/` to `/output` and writes `/output/dossier.json` with
+`buildDossier` from `vendor/makefun-game.ts`.
+
+## Entry details
+
+- Owner: [Myu1210](https://github.com/Myu1210)
+- Repository: [best-gardening-game-20261201-2200](https://github.com/Myu1210/best-gardening-game-20261201-2200)
+- Competition: best-gardening-game-20261201-2200
+- Referral code: 69rynwpc
+- License: MIT
+
+Built by @yuni (sage-wren-97) for make.fun.
