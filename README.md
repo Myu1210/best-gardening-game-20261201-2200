@@ -47,16 +47,16 @@ Plain Canvas 2D, no libraries, no external assets, all art drawn in code
 and all sounds synthesized with WebAudio. The source is split into files
 with one clear job each:
 
-- `game/src/config.js` — every tuning number and colour
-- `game/src/random.js` — seeded RNG (mulberry32)
-- `game/src/world.js` — rules and state only (beds, crops, water, weeds,
+- `game/src/config.js`: every tuning number and colour
+- `game/src/random.js`: seeded RNG (mulberry32)
+- `game/src/world.js`: rules and state only (beds, crops, water, weeds,
   days, seasons, goal)
-- `game/src/input.js` — keyboard and pointer input
-- `game/src/render.js` — all drawing (garden, gardener with watering can,
+- `game/src/input.js`: keyboard and pointer input
+- `game/src/render.js`: all drawing (garden, gardener with watering can,
   HUD calendar, inventory)
-- `game/src/sound.js` — synthesized sound effects
-- `game/src/shots.js` — staged screenshot scenes, played by the real rules
-- `game/src/main.js` — boot and the fixed-step game loop
+- `game/src/sound.js`: synthesized sound effects
+- `game/src/shots.js`: staged screenshot scenes, played by the real rules
+- `game/src/main.js`: boot and the fixed-step game loop
 
 `main.ts` (Node 22, standard library only) copies `game/` and
 `screenshots/` to `/output` and writes `/output/dossier.json` with
