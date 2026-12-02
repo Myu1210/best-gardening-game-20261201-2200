@@ -495,7 +495,7 @@ export function stepWorld(world, input, dt) {
     const bed = world.beds[clicked];
     if (bed.pest || bed.weed) events |= pullBed(world, clicked);
     else if (bed.crop && stageOf(bed.crop) === 3) events |= harvestBed(world, clicked);
-    else if (bed.crop && !bed.watered) events |= waterBed(world, clicked);
+    else if (bed.crop) events |= waterBed(world, clicked);
     else if (!bed.crop) events |= plantSeed(world, clicked);
     clickedActed = true;
   }
