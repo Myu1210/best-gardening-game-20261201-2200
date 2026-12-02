@@ -854,7 +854,6 @@ export function renderGame(ctx, world, screen) {
     ctx.arc(1204 + i * 26, 378, 3, 0, Math.PI * 2);
     ctx.fill();
   }
-  drawAmbient(ctx, world, season);
 
   // Beds and gardener.
   const target = screen === "play" ? bedNearGardener(world) : -1;
@@ -862,6 +861,8 @@ export function renderGame(ctx, world, screen) {
     drawBed(ctx, world, i, i === target);
   }
   drawGardener(ctx, world);
+  // Ambient particles drift across the garden, over the beds, so they read.
+  drawAmbient(ctx, world, season);
   drawRain(ctx, world);
 
   // Warm tint while Green Thumb is active.

@@ -202,8 +202,10 @@ export function harvestBed(world, bedIndex) {
   if (bed.golden) pay *= 3;
   if (world.thumbActive) pay *= 2;
   world.coins += pay;
-  world.harvested[crop.type] += 1;
-  world.harvestedTotal = Math.min(world.harvestedTotal + 1, world.harvestCap);
+  if (world.harvestedTotal < world.harvestCap) {
+    world.harvested[crop.type] += 1;
+    world.harvestedTotal += 1;
+  }
   const c = bedCenter(bedIndex);
   if (bed.golden) {
     addPopup(world, c.x, c.y - 14, "GOLDEN +" + pay + "c", "#ffd43b", 20, 1.0, false, 16);
@@ -375,11 +377,8 @@ export function stepWorld(world, input, dt) {
   const speed = GARDENER_SPEED;
   let mx = input.moveX || 0;
   let my = input.moveY || 0;
-  if (mx !== 0 || my !== 0) {
-    const len = Math.hypot(mx, my);
-    mx /= len;
-    my /= len;
-  } else if (input.pointer && input.pointer.hasTarget) {
+  const keyMove = mx !== 0 || my !== 0;
+  if (!keyMove && input.pointer && input.pointer.hasTarget) {
     const dx = input.pointer.x - world.gardener.x;
     const dy = input.pointer.y - world.gardener.y;
     const dist = Math.hypot(dx, dy);
@@ -390,6 +389,13 @@ export function stepWorld(world, input, dt) {
       my = dy / dist;
     }
   }
+  if (mx !== 0 || my !== 0) {
+    const len = Math.hypot(mx, my);
+    mx /= len;
+    my /= len;
+  }
+  const beforeX = world.gardener.x;
+  const beforeY = world.gardener.y;
   if (mx !== 0) {
     const nx = world.gardener.x + mx * speed * dt;
     if (!hitsBed(world, nx, world.gardener.y)) world.gardener.x = nx;
@@ -398,6 +404,12 @@ export function stepWorld(world, input, dt) {
     const ny = world.gardener.y + my * speed * dt;
     if (!hitsBed(world, world.gardener.x, ny)) world.gardener.y = ny;
   }
+  // A click-to-move target the gardener cannot reach (blocked by a bed edge)
+  // is dropped once the gardener stops making progress toward it.
+  if (!keyMove && input.pointer && input.pointer.hasTarget
+    && world.gardener.x === beforeX && world.gardener.y === beforeY) {
+    input.pointer.hasTarget = false;
+  }
   world.gardener.x = Math.max(16, Math.min(1264, world.gardener.x));
   world.gardener.y = Math.max(96, Math.min(384, world.gardener.y));
 
@@ -405,11 +417,24 @@ export function stepWorld(world, input, dt) {
   const clicked = input.pointer ? input.pointer.clickedBed : null;
   const near = bedNearGardener(world);
   const target = clicked !== null && clicked !== undefined && clicked >= 0 ? clicked : near;
+  // Click-a-bed acts at once: pull a pest or weed, harvest a mature crop,
+  // water a thirsty crop, plant in an empty bed.
+  let clickedActed = false;
+  if (clicked !== null && clicked !== undefined && clicked >= 0) {
+    const bed = world.beds[clicked];
+    if (bed.pest || bed.weed) events |= pullBed(world, clicked);
+    else if (bed.crop && stageOf(bed.crop) === 3) events |= harvestBed(world, clicked);
+    else if (bed.crop && !bed.watered) events |= waterBed(world, clicked);
+    else if (!bed.crop) events |= plantSeed(world, clicked);
+    clickedActed = true;
+  }
   if (input.select) world.selected = input.select;
-  if (input.plant && target !== null && target >= 0) events |= plantSeed(world, target);
-  if (input.water && target !== null && target >= 0) events |= waterBed(world, target);
-  if (input.harvest && target !== null && target >= 0) events |= harvestBed(world, target);
-  if (input.pull && target !== null && target >= 0) events |= pullBed(world, target);
+  if (!clickedActed) {
+    if (input.plant && target !== null && target >= 0) events |= plantSeed(world, target);
+    if (input.water && target !== null && target >= 0) events |= waterBed(world, target);
+    if (input.harvest && target !== null && target >= 0) events |= harvestBed(world, target);
+    if (input.pull && target !== null && target >= 0) events |= pullBed(world, target);
+  }
   if (input.buy) events |= buySeeds(world);
 
   // Day clock.

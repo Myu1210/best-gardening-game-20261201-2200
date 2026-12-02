@@ -45,10 +45,10 @@ export const GREEN_THUMB_MAX = 40;
 
 // Gardener.
 export const GARDENER_SPEED = 175;
-// Start in the gap between bed rows (row 1 ends y 272, row 2 starts y 296):
-// with bed collision on, a start inside a bed rect would trap the gardener.
+// Start in the gap between bed rows (row 1 ends y 272, row 2 starts y 296;
+// with 8 px collision expansion the free corridor is y 281..283).
 export const GARDENER_START_X = 640;
-export const GARDENER_START_Y = 284;
+export const GARDENER_START_Y = 282;
 
 // Crops: price, sell value, days to mature, favourite season, starting seeds.
 export const CROPS = {

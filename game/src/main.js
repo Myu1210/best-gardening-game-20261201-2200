@@ -138,52 +138,109 @@ if (shotName) {
   };
   let last = performance.now();
   let acc = 0;
+  // One-shot input is held here until a fixed step consumes it. Without this,
+  // a frame that runs faster than the 1/60 s step would poll the input and
+  // throw the snapshot away, silently losing a Space or W press.
+  function freshPending() {
+    return {
+      plant: false, water: false, harvest: false, pull: false, buy: false,
+      select: null, confirm: false, pause: false, mute: false, clickedBed: null,
+    };
+  }
+  let pending = freshPending();
   function frame(now) {
     requestAnimationFrame(frame);
     let dt = (now - last) / 1000;
     last = now;
     if (dt > 0.25) dt = 0.25;
     const snap = pollInput(input);
-    if (snap.mute) {
+    pending.plant = pending.plant || snap.plant;
+    pending.water = pending.water || snap.water;
+    pending.harvest = pending.harvest || snap.harvest;
+    pending.pull = pending.pull || snap.pull;
+    pending.buy = pending.buy || snap.buy;
+    pending.select = snap.select || pending.select;
+    pending.confirm = pending.confirm || snap.confirm;
+    pending.pause = pending.pause || snap.pause;
+    pending.mute = pending.mute || snap.mute;
+    if (snap.pointer.clickedBed !== null && snap.pointer.clickedBed !== undefined) {
+      pending.clickedBed = snap.pointer.clickedBed;
+    }
+    if (pending.mute) {
+      pending.mute = false;
       sound.toggleMute();
       world.muted = sound.muted;
       setStatus(sound.muted ? "Muted." : "Sound on.");
     }
     if (screen === "title") {
-      if (snap.confirm) {
+      if (pending.confirm) {
         startFresh();
         screen = "play";
+        pending = freshPending();
       }
     } else if (screen === "play") {
-      if (snap.pause) {
+      if (pending.pause) {
         screen = "paused";
+        pending = freshPending();
         clearQueues(input);
         setStatus("Paused.");
       } else {
         acc += dt;
+        let stepped = false;
         while (acc >= STEP) {
           acc -= STEP;
-          const events = stepWorld(world, snap, STEP);
+          const stepIn = {
+            moveX: snap.moveX,
+            moveY: snap.moveY,
+            plant: pending.plant,
+            water: pending.water,
+            harvest: pending.harvest,
+            pull: pending.pull,
+            buy: pending.buy,
+            select: pending.select,
+            confirm: false,
+            pause: false,
+            mute: false,
+            pointer: {
+              x: snap.pointer.x,
+              y: snap.pointer.y,
+              hasTarget: snap.pointer.hasTarget,
+              clickedBed: pending.clickedBed,
+              clickedPacket: null,
+              clickedBuy: false,
+            },
+          };
+          const events = stepWorld(world, stepIn, STEP);
+          // stepWorld may clear the click-to-move target (arrived or blocked);
+          // write that back to the live input so it sticks.
+          input.pointer.hasTarget = stepIn.pointer.hasTarget;
           world.muted = sound.muted;
           world.bestScore = bestScore;
           handleEvents(events);
+          if (!stepped) {
+            pending = freshPending();
+            stepped = true;
+          }
           if (world.over) {
             screen = "over";
+            pending = freshPending();
             clearQueues(input);
             break;
           }
         }
       }
     } else if (screen === "paused") {
-      if (snap.pause || snap.confirm) {
+      if (pending.pause || pending.confirm) {
         screen = "play";
+        pending = freshPending();
         clearQueues(input);
         setStatus("Resumed.");
       }
     } else if (screen === "over") {
-      if (snap.confirm) {
+      if (pending.confirm) {
         startFresh();
         screen = "play";
+        pending = freshPending();
       }
     }
     paint();

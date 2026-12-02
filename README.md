@@ -7,6 +7,9 @@
 Sunny Plot is a cozy gardening game built for the make.fun competition
 [best-gardening-game-20261201-2200](https://make.fun/c/best-gardening-game-20261201-2200)
 ("Make the best gardening game", Games, $100 pot shared by the top 50).
+Rare golden crops pay triple, the Green Thumb meter rewards steady work
+with double harvests, pests threaten the beds from day 4, and rain days
+water everything for free.
 
 ## How to play
 
@@ -16,13 +19,23 @@ harvest 12 crops before the end of day 28 to win.
 
 - Move: arrow keys or WASD (W also waters, so use the arrows to walk up),
   or click a spot to walk there.
-- Select a seed: keys 1-4, or click a seed packet. Shift+click a packet to
-  buy more seeds with coins.
+- Select a seed: keys 1-4, or click a seed packet. Press B, or the BUY
+  button, to buy more seeds with coins.
 - Plant: stand next to a bed and press Space, or click the bed.
-- Water: press W, or hold the mouse on a bed. Watered soil turns dark.
+- Water: press W, or click a bed with a growing crop. Watered soil turns
+  dark. A bed that is already watered cannot be watered again.
 - Harvest: press E on a mature crop, or click it. Mature crops glow gold.
-- Pull weeds: press Q, or click a weedy bed.
+- Pull weeds and pests: press Q, or click the bed. Pests appear from
+  day 4 on growing crops and stop them growing until pulled.
 - Pause: P or Esc. Mute: M. Space restarts after the season ends.
+
+Golden crops: when a crop matures there is a small chance it turns
+golden, and a golden harvest pays triple coins. The Green Thumb meter
+fills as you plant, water, harvest, and pull weeds and pests. When it
+fills, Green Thumb turns on for the rest of the day: harvests pay
+double (golden harvests pay six times) and watered crops grow one
+extra stage at day end. Rain days water every planted bed for free
+and refill the can. Score is coins plus 10 per harvest.
 
 Each crop has a favourite season (Carrot in Spring, Tomato and Sunflower in
 Summer, Pumpkin in Autumn) and grows one extra stage on a watered day in
