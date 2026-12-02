@@ -1,162 +1,169 @@
-// Keyboard and pointer input in one place. Held keys give a move direction,
-// one-shot presses are queued as flags and taken once by takeInput().
-import { BED_COLS, BED_ROWS, BED_GAP_X, BED_GAP_Y, BED_H, BED_W, GARDEN_X, GARDEN_Y } from "./config.js";
-import { nearestBed } from "./world.js";
+// Keyboard + pointer input in one place. Held keys give a move direction;
+// one-shot presses are queued as flags and taken once by poll().
+// Click-to-move target + click-a-bed action live on the pointer object.
+import {
+  FIELD_W, FIELD_H, PACKET_X0, PACKET_W, PACKET_GAP, PACKET_Y, PACKET_H,
+  BUY_X, BUY_Y, BUY_W, BUY_H, CROP_ORDER,
+} from "./config.js";
+import { bedAtPoint } from "./world.js";
 
-export function createInput() {
-  return {
-    keys: {},
-    queued: { plant: false, water: false, harvest: false, pull: false, select: -1, buy: -1, confirm: false, pause: false, mute: false },
-    pointer: { x: 0, y: 0, down: false, clickedBed: -1, clickedPacket: -1, clickedBuy: -1, hasTarget: false, targetX: 0, targetY: 0 },
-    clickAction: null,
+function packetIndexAt(x, y) {
+  if (y < PACKET_Y || y > PACKET_Y + PACKET_H) return -1;
+  for (let i = 0; i < CROP_ORDER.length; i++) {
+    const px = PACKET_X0 + i * (PACKET_W + PACKET_GAP);
+    if (x >= px && x <= px + PACKET_W) return i;
+  }
+  return -1;
+}
+
+function buyHit(x, y) {
+  return x >= BUY_X && x <= BUY_X + BUY_W && y >= BUY_Y && y <= BUY_Y + BUY_H;
+}
+
+export function createInput(canvas) {
+  const input = {
+    keys: new Set(),
+    queued: {
+      plant: false, water: false, harvest: false, pull: false,
+      buy: false, select: null, confirm: false, pause: false, mute: false,
+    },
+    pointer: { x: 0, y: 0, hasTarget: false, clickedBed: null, clickedPacket: null, clickedBuy: false },
   };
-}
 
-export function bedAtPoint(x, y) {
-  for (let row = 0; row < BED_ROWS; row++) {
-    for (let col = 0; col < BED_COLS; col++) {
-      const bx = GARDEN_X + col * (BED_W + BED_GAP_X);
-      const by = GARDEN_Y + row * (BED_H + BED_GAP_Y);
-      if (x >= bx && x <= bx + BED_W && y >= by && y <= by + BED_H) {
-        return row * BED_COLS + col;
-      }
-    }
-  }
-  return -1;
-}
-
-export function packetAtPoint(x, y) {
-  if (y < 400 || y > 472) return -1;
-  for (let i = 0; i < 4; i++) {
-    const px = 16 + i * 128;
-    if (x >= px && x <= px + 118) return i;
-  }
-  return -1;
-}
-
-export function attachInput(input, canvas, toField) {
-  window.addEventListener("keydown", (event) => {
-    const key = event.key.toLowerCase();
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
-    if (event.repeat) {
-      input.keys[key] = true;
-      return;
-    }
-    input.keys[key] = true;
-    if (key === " " || key === "enter") input.queued.confirm = true;
-    if (key === " ") input.queued.plant = true;
-    if (key === "w") input.queued.water = true;
-    if (key === "e") input.queued.harvest = true;
-    if (key === "q") input.queued.pull = true;
-    if (key === "p" || key === "escape") input.queued.pause = true;
-    if (key === "m") input.queued.mute = true;
-    if (key >= "1" && key <= "4") input.queued.select = Number(key) - 1;
-    if (key === "b") input.queued.buy = -2;
-  });
-  window.addEventListener("keyup", (event) => {
-    input.keys[event.key.toLowerCase()] = false;
-  });
-  canvas.addEventListener("pointerdown", (event) => {
+  function fieldCoords(e) {
     const rect = canvas.getBoundingClientRect();
-    const p = toField(event.clientX - rect.left, event.clientY - rect.top);
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * FIELD_W,
+      y: ((e.clientY - rect.top) / rect.height) * FIELD_H,
+    };
+  }
+
+  function onKeyDown(e) {
+    const gameKeys = ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "KeyB", "KeyP", "KeyM", "Escape", "Enter", "Digit1", "Digit2", "Digit3", "Digit4"];
+    if (gameKeys.includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    input.keys.add(e.code);
+    if (e.code === "Space" || e.code === "Enter") {
+      input.queued.plant = true;
+      input.queued.confirm = true;
+    } else if (e.code === "KeyW") {
+      input.queued.water = true;
+    } else if (e.code === "KeyE") {
+      input.queued.harvest = true;
+    } else if (e.code === "KeyQ") {
+      input.queued.pull = true;
+    } else if (e.code === "KeyB") {
+      input.queued.buy = true;
+    } else if (e.code === "KeyP" || e.code === "Escape") {
+      input.queued.pause = true;
+    } else if (e.code === "KeyM") {
+      input.queued.mute = true;
+    } else if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3" || e.code === "Digit4") {
+      input.queued.select = CROP_ORDER[Number(e.code.slice(5)) - 1];
+    }
+  }
+
+  function onKeyUp(e) {
+    input.keys.delete(e.code);
+  }
+
+  function onPointerDown(e) {
+    const p = fieldCoords(e);
     input.pointer.x = p.x;
     input.pointer.y = p.y;
-    input.pointer.down = true;
-    const bed = bedAtPoint(p.x, p.y);
-    const packet = packetAtPoint(p.x, p.y);
+    const packet = packetIndexAt(p.x, p.y);
     if (packet >= 0) {
       input.pointer.clickedPacket = packet;
-      if (event.shiftKey) input.pointer.clickedBuy = packet;
-    } else if (bed >= 0) {
+      input.queued.select = CROP_ORDER[packet];
+      return;
+    }
+    if (buyHit(p.x, p.y)) {
+      input.pointer.clickedBuy = true;
+      input.queued.buy = true;
+      return;
+    }
+    const bed = bedAtPoint(p.x, p.y);
+    if (bed >= 0) {
       input.pointer.clickedBed = bed;
-      input.clickAction = "bed";
-    } else if (p.y > 52 && p.y < 392) {
       input.pointer.hasTarget = true;
-      input.pointer.targetX = p.x;
-      input.pointer.targetY = p.y;
+      return;
     }
-  });
-  canvas.addEventListener("pointerup", () => {
-    input.pointer.down = false;
-  });
-  canvas.addEventListener("pointermove", (event) => {
-    if (!input.pointer.down) return;
-    const rect = canvas.getBoundingClientRect();
-    const p = toField(event.clientX - rect.left, event.clientY - rect.top);
-    if (input.pointer.clickedBed >= 0) input.queued.water = true;
-    if (input.pointer.hasTarget) {
-      input.pointer.targetX = p.x;
-      input.pointer.targetY = p.y;
-    }
-  });
+    input.pointer.hasTarget = true;
+  }
+
+  function clearPointerTarget() {
+    input.pointer.hasTarget = false;
+  }
+
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  canvas.addEventListener("pointerdown", onPointerDown);
+  canvas.addEventListener("pointercancel", clearPointerTarget);
+  canvas.addEventListener("lostpointercapture", clearPointerTarget);
+  return input;
 }
 
-export function takeInput(input, world) {
-  const k = input.keys;
+// Take the current input snapshot for one step and clear the one-shot queues.
+// The click-to-move target survives until the gardener arrives or it is cleared.
+export function pollInput(input) {
   let mx = 0;
   let my = 0;
-  if (k["a"] || k["arrowleft"]) mx -= 1;
-  if (k["d"] || k["arrowright"]) mx += 1;
-  if (k["s"] || k["arrowdown"]) my += 1;
-  if (k["arrowup"]) my -= 1;
-  const out = {
+  const k = input.keys;
+  if (k.has("ArrowLeft") || k.has("KeyA")) mx -= 1;
+  if (k.has("ArrowRight") || k.has("KeyD")) mx += 1;
+  if (k.has("ArrowUp")) my -= 1;
+  if (k.has("ArrowDown") || k.has("KeyS")) my += 1;
+  const snap = {
     moveX: mx,
     moveY: my,
     plant: input.queued.plant,
-    water: input.queued.water || (input.pointer.down && input.pointer.clickedBed >= 0),
+    water: input.queued.water,
     harvest: input.queued.harvest,
     pull: input.queued.pull,
-    select: input.queued.select,
     buy: input.queued.buy,
-    targetX: input.pointer.targetX,
-    targetY: input.pointer.targetY,
-    hasTarget: input.pointer.hasTarget,
-    clickBed: -1,
+    select: input.queued.select,
+    confirm: input.queued.confirm,
+    pause: input.queued.pause,
+    mute: input.queued.mute,
+    pointer: {
+      x: input.pointer.x,
+      y: input.pointer.y,
+      hasTarget: input.pointer.hasTarget,
+      clickedBed: input.pointer.clickedBed,
+      clickedPacket: input.pointer.clickedPacket,
+      clickedBuy: input.pointer.clickedBuy,
+    },
   };
-  if (input.pointer.clickedPacket >= 0) {
-    out.select = input.pointer.clickedPacket;
-    if (input.pointer.clickedBuy >= 0) out.buy = input.pointer.clickedBuy;
-    input.pointer.clickedPacket = -1;
-    input.pointer.clickedBuy = -1;
-  }
-  if (input.pointer.clickedBed >= 0) {
-    out.clickBed = input.pointer.clickedBed;
-    if (input.clickAction === "bed") {
-      const bed = world.beds[out.clickBed];
-      if (bed) {
-        if (bed.weed) out.pull = true;
-        else if (bed.crop && bed.stage === 3) out.harvest = true;
-        else if (!bed.crop) out.plant = true;
-        else out.water = true;
-      }
-    }
-    input.pointer.clickedBed = -1;
-    input.clickAction = null;
-  }
-  if (input.queued.buy === -2) {
-    out.buy = world.selected;
-  }
   input.queued.plant = false;
   input.queued.water = false;
   input.queued.harvest = false;
   input.queued.pull = false;
-  input.queued.select = -1;
-  input.queued.buy = -1;
-  return out;
-}
-
-export function takeMeta(input) {
-  const meta = {
-    confirm: input.queued.confirm,
-    pause: input.queued.pause,
-    mute: input.queued.mute,
-  };
+  input.queued.buy = false;
+  input.queued.select = null;
   input.queued.confirm = false;
   input.queued.pause = false;
   input.queued.mute = false;
-  return meta;
+  input.pointer.clickedBed = null;
+  input.pointer.clickedPacket = null;
+  input.pointer.clickedBuy = false;
+  return snap;
 }
 
-export function clearPointerTarget(input) {
+// Clear ALL queued input: one-shots and the pointer target. Called on every
+// screen change so a key pressed to leave one screen never acts on the next
+// (Space-to-start must not plant a seed).
+export function clearQueues(input) {
+  input.queued.plant = false;
+  input.queued.water = false;
+  input.queued.harvest = false;
+  input.queued.pull = false;
+  input.queued.buy = false;
+  input.queued.select = null;
+  input.queued.confirm = false;
+  input.queued.pause = false;
+  input.queued.mute = false;
+  input.pointer.clickedBed = null;
+  input.pointer.clickedPacket = null;
+  input.pointer.clickedBuy = false;
   input.pointer.hasTarget = false;
 }

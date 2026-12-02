@@ -1,7 +1,7 @@
-// Seeded RNG (mulberry32). Same seed, same world, every time.
+// Seeded RNG (mulberry32). Deterministic: same seed, same sequence.
 export function mulberry32(seed) {
   let a = seed >>> 0;
-  return function nextRandom() {
+  return function next() {
     a |= 0;
     a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -10,6 +10,18 @@ export function mulberry32(seed) {
   };
 }
 
-export function pickIndex(rng, count) {
-  return Math.floor(rng() * count);
+export function createRng(seed) {
+  const next = mulberry32(seed);
+  return {
+    next,
+    chance(p) {
+      return next() < p;
+    },
+    int(n) {
+      return Math.floor(next() * n);
+    },
+    pick(list) {
+      return list[Math.floor(next() * list.length)];
+    },
+  };
 }

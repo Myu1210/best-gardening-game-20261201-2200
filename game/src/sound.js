@@ -1,111 +1,111 @@
-// WebAudio synthesized sound effects only. No audio files, no network.
-// Every call is safe when audio is unavailable: it simply does nothing.
-export function createSound() {
-  return { ctx: null, muted: false, unlocked: false };
-}
+// WebAudio synth SFX only. No audio files. Safe no-op when audio is unavailable.
+let ac = null;
+let muted = false;
 
-function ensureContext(sound) {
-  if (sound.ctx) return sound.ctx;
+function ensure() {
+  if (ac) return ac;
   try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return null;
-    sound.ctx = new AudioContext();
-  } catch (err) {
-    sound.ctx = null;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ac = new AC();
+  } catch (e) {
+    ac = null;
   }
-  return sound.ctx;
+  return ac;
 }
 
-export function unlockSound(sound) {
-  const ctx = ensureContext(sound);
-  if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-  sound.unlocked = true;
-}
-
-function tone(sound, freq, start, dur, type, vol) {
-  if (sound.muted) return;
-  const ctx = ensureContext(sound);
-  if (!ctx || !sound.unlocked) return;
+function tone(freq, dur, type, gain, delay, slideTo) {
+  const a = ensure();
+  if (!a || muted) return;
   try {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type || "sine";
-    osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
-    gain.gain.setValueAtTime(0.0001, ctx.currentTime + start);
-    gain.gain.exponentialRampToValueAtTime(vol || 0.12, ctx.currentTime + start + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + dur);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(ctx.currentTime + start);
-    osc.stop(ctx.currentTime + start + dur + 0.05);
-  } catch (err) {
-    // Sound never blocks play.
+    const t0 = a.currentTime + (delay || 0);
+    const o = a.createOscillator();
+    const g = a.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(gain, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g);
+    g.connect(a.destination);
+    o.start(t0);
+    o.stop(t0 + dur + 0.05);
+  } catch (e) {
+    // Sound must never block play.
   }
 }
 
-function noiseBurst(sound, dur, vol) {
-  if (sound.muted) return;
-  const ctx = ensureContext(sound);
-  if (!ctx || !sound.unlocked) return;
+function noise(dur, gain, delay) {
+  const a = ensure();
+  if (!a || muted) return;
   try {
-    const len = Math.floor(ctx.sampleRate * dur);
-    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
+    const t0 = a.currentTime + (delay || 0);
+    const len = Math.max(1, Math.floor(a.sampleRate * dur));
+    const buf = a.createBuffer(1, len, a.sampleRate);
+    const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value = 3200;
-    const gain = ctx.createGain();
-    gain.gain.value = vol || 0.08;
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start();
-  } catch (err) {
-    // Sound never blocks play.
+    const src = a.createBufferSource();
+    src.buffer = buf;
+    const g = a.createGain();
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(g);
+    g.connect(a.destination);
+    src.start(t0);
+  } catch (e) {
+    // Sound must never block play.
   }
 }
 
-export function playPlant(sound) {
-  tone(sound, 520, 0, 0.12, "sine", 0.14);
-  tone(sound, 780, 0.05, 0.14, "sine", 0.1);
-}
-
-export function playWater(sound) {
-  noiseBurst(sound, 0.35, 0.07);
-  tone(sound, 880, 0, 0.2, "sine", 0.05);
-  tone(sound, 1174, 0.12, 0.2, "sine", 0.05);
-}
-
-export function playHarvest(sound) {
-  tone(sound, 659, 0, 0.12, "triangle", 0.14);
-  tone(sound, 880, 0.08, 0.12, "triangle", 0.14);
-  tone(sound, 1318, 0.16, 0.22, "triangle", 0.12);
-}
-
-export function playCoin(sound) {
-  tone(sound, 1568, 0, 0.1, "square", 0.05);
-  tone(sound, 2093, 0.07, 0.16, "square", 0.04);
-}
-
-export function playDay(sound) {
-  tone(sound, 523, 0, 0.16, "triangle", 0.12);
-  tone(sound, 659, 0.14, 0.16, "triangle", 0.12);
-  tone(sound, 784, 0.28, 0.3, "triangle", 0.12);
-}
-
-export function playWeed(sound) {
-  noiseBurst(sound, 0.12, 0.1);
-  tone(sound, 300, 0, 0.1, "sawtooth", 0.05);
-}
-
-export function playDeny(sound) {
-  tone(sound, 180, 0, 0.12, "square", 0.05);
-}
-
-export function toggleMute(sound) {
-  sound.muted = !sound.muted;
-  return sound.muted;
-}
+export const sound = {
+  get muted() {
+    return muted;
+  },
+  toggleMute() {
+    muted = !muted;
+    return muted;
+  },
+  plant() {
+    tone(520, 0.08, "sine", 0.1);
+    tone(780, 0.08, "sine", 0.08, 0.05);
+  },
+  water() {
+    noise(0.25, 0.05);
+    tone(1200, 0.15, "sine", 0.04, 0, 900);
+  },
+  harvest() {
+    tone(660, 0.1, "triangle", 0.12);
+    tone(880, 0.12, "triangle", 0.12, 0.08);
+  },
+  coin() {
+    tone(1320, 0.08, "sine", 0.08);
+    tone(1760, 0.1, "sine", 0.07, 0.06);
+  },
+  day() {
+    tone(523, 0.12, "triangle", 0.1);
+    tone(659, 0.12, "triangle", 0.1, 0.1);
+    tone(784, 0.18, "triangle", 0.1, 0.2);
+  },
+  weed() {
+    noise(0.08, 0.08);
+    tone(300, 0.06, "square", 0.05);
+  },
+  golden() {
+    tone(1046, 0.12, "sine", 0.12, 0, 1568);
+    tone(2093, 0.08, "sine", 0.07, 0.05);
+  },
+  thumb() {
+    const notes = [523, 659, 784];
+    for (let i = 0; i < notes.length; i++) {
+      tone(notes[i], 0.12, "triangle", 0.12, i * 0.08);
+    }
+  },
+  pest() {
+    tone(140, 0.15, "sawtooth", 0.06);
+    noise(0.1, 0.06);
+  },
+  deny() {
+    tone(180, 0.1, "square", 0.05);
+  },
+};

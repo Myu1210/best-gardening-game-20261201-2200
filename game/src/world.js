@@ -1,10 +1,14 @@
-// Sunny Plot rules and state only. No drawing, no browser access here.
-// step(dt, input) returns event bit flags the sound and UI layers read.
+// Sunny Plot rules and state only. No drawing, no browser access.
+// stepWorld(world, input, dt) returns event bit flags for main.js to sound out.
 import {
-  BED_COLS, BED_ROWS, CROPS, DAY_LENGTH, GOAL_HARVESTS, TOTAL_DAYS,
-  WATER_COST, WATER_DAY_REFILL, WATER_MAX, WEED_CHANCE, seasonOf,
+  BED_W, BED_H, BED_GAP_X, BED_GAP_Y, BED_COLS, BED_COUNT, GARDEN_X, GARDEN_Y,
+  CROPS, CROP_ORDER, SEASONS, DAY_LENGTH, DAYS_PER_SEASON, TOTAL_DAYS,
+  GOAL_HARVESTS, WATER_MAX, WATER_COST, WATER_DAY_REFILL, WATER_REGEN,
+  WEED_CHANCE, PEST_CHANCE, PEST_MIN_DAY, RAIN_CHANCE, GOLDEN_CHANCE,
+  GREEN_THUMB_MAX, GARDENER_SPEED, GARDENER_START_X, GARDENER_START_Y,
+  PACKET_X0, PACKET_W, PACKET_GAP, PACKET_Y,
 } from "./config.js";
-import { mulberry32, pickIndex } from "./random.js";
+import { createRng } from "./random.js";
 
 export const EVENT_PLANT = 1;
 export const EVENT_WATER = 2;
@@ -13,77 +17,60 @@ export const EVENT_DAY = 8;
 export const EVENT_WIN = 16;
 export const EVENT_OVER = 32;
 export const EVENT_WEED = 64;
-export const EVENT_DENY = 128;
+export const EVENT_THUMB = 128;
+export const EVENT_PEST = 256;
+export const EVENT_DENY = 512;
+export const EVENT_RAIN = 1024;
+export const EVENT_BUY = 2048;
 
-export const STAGE_SEED = 0;
-export const STAGE_SPROUT = 1;
-export const STAGE_GROWING = 2;
-export const STAGE_MATURE = 3;
-
-export function bedCenter(index) {
-  const col = index % BED_COLS;
-  const row = Math.floor(index / BED_COLS);
-  return { col, row };
+// Growth stages: 0 seed, 1 sprout, 2 growing, 3 mature.
+export function stageOf(crop) {
+  if (!crop) return -1;
+  const def = CROPS[crop.type];
+  if (crop.growth >= def.days) return 3;
+  return Math.floor((crop.growth * 3) / def.days);
 }
 
-export function createWorld(seed) {
-  const rng = mulberry32(seed || 1);
-  const beds = [];
-  for (let i = 0; i < BED_COLS * BED_ROWS; i++) {
-    beds.push({ crop: null, stage: 0, growth: 0, watered: false, weed: false, sparkle: 0 });
-  }
-  const seeds = {};
-  const harvest = {};
-  for (const c of CROPS) {
-    seeds[c.id] = c.seedCount;
-    harvest[c.id] = 0;
-  }
-  return {
-    rng,
-    seed: seed || 1,
-    beds,
-    seeds,
-    harvest,
-    coins: 12,
-    water: WATER_MAX,
-    dayIndex: 0,
-    dayTime: 0,
-    harvestedTotal: 0,
-    selected: 0,
-    gardener: { x: 640, y: 300, tx: 640, ty: 300, face: 1, walking: false, watering: 0, planting: 0, harvesting: 0 },
-    daySummary: "",
-    summaryTime: 0,
-    over: false,
-    won: false,
-    staging: false,
-    allowHarvest: true,
-    harvestCap: Infinity,
-    score: 0,
-    started: false,
-    paused: false,
-  };
+export function seasonIndexOf(world) {
+  return Math.min(SEASONS.length - 1, Math.floor(world.dayIndex / DAYS_PER_SEASON));
 }
 
-export function dayNumber(world) {
+export function dayNumberOf(world) {
   return world.dayIndex + 1;
 }
 
-export function seasonIndex(world) {
-  return seasonOf(world.dayIndex);
+export function bedRect(index) {
+  const col = index % BED_COLS;
+  const row = Math.floor(index / BED_COLS);
+  return {
+    x: GARDEN_X + col * (BED_W + BED_GAP_X),
+    y: GARDEN_Y + row * (BED_H + BED_GAP_Y),
+    w: BED_W,
+    h: BED_H,
+  };
 }
 
-export function nearestBed(world, x, y) {
+export function bedCenter(index) {
+  const r = bedRect(index);
+  return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+}
+
+export function bedAtPoint(x, y) {
+  for (let i = 0; i < BED_COUNT; i++) {
+    const r = bedRect(i);
+    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return i;
+  }
+  return -1;
+}
+
+export function nearestBed(x, y, maxDist) {
   let best = -1;
-  let bestD = Infinity;
-  for (let i = 0; i < world.beds.length; i++) {
-    const { col, row } = bedCenter(i);
-    const cx = 130 + col * (148 + 34) + 74;
-    const cy = 84 + row * (82 + 22) + 41;
-    const dx = x - cx;
-    const dy = y - cy;
-    const d = dx * dx + dy * dy;
-    if (d < bestD) {
-      bestD = d;
+  let bestDist = maxDist;
+  for (let i = 0; i < BED_COUNT; i++) {
+    const c = bedCenter(i);
+    const d = Math.hypot(c.x - x, c.y - y);
+    if (d < bestDist) {
+      bestDist = d;
       best = i;
     }
   }
@@ -91,216 +78,344 @@ export function nearestBed(world, x, y) {
 }
 
 export function bedNearGardener(world) {
-  const g = world.gardener;
-  let best = -1;
-  let bestD = Infinity;
-  for (let i = 0; i < world.beds.length; i++) {
-    const { col, row } = bedCenter(i);
-    const cx = 130 + col * (148 + 34) + 74;
-    const cy = 84 + row * (82 + 22) + 41;
-    const dx = g.x - cx;
-    const dy = g.y - cy;
-    const d = dx * dx + dy * dy;
-    if (d < bestD) {
-      bestD = d;
-      best = i;
-    }
+  return nearestBed(world.gardener.x, world.gardener.y, 130);
+}
+
+function emptyBed() {
+  return { crop: null, watered: false, weed: false, pest: false, golden: false };
+}
+
+export function createWorld(seed) {
+  const beds = [];
+  for (let i = 0; i < BED_COUNT; i++) beds.push(emptyBed());
+  const seeds = {};
+  for (const key of CROP_ORDER) seeds[key] = CROPS[key].seeds;
+  return {
+    seed,
+    rng: createRng(seed),
+    dayIndex: 0,
+    dayTime: 0,
+    time: 0,
+    coins: 12,
+    seeds,
+    selected: "tomato",
+    harvested: { tomato: 0, carrot: 0, pumpkin: 0, sunflower: 0 },
+    harvestedTotal: 0,
+    harvestCap: 999,
+    allowHarvest: true,
+    water: WATER_MAX,
+    beds,
+    gardener: { x: GARDENER_START_X, y: GARDENER_START_Y },
+    watering: 0,
+    harvesting: 0,
+    planting: 0,
+    daySummary: "",
+    daySummaryTime: 0,
+    seasonBanner: "",
+    seasonBannerTime: 0,
+    rainy: false,
+    greenThumb: 0,
+    thumbActive: false,
+    muted: false,
+    reducedMotion: false,
+    bestScore: 0,
+    popups: [],
+    popupCounter: 0,
+    denyReason: "",
+    lastPestText: "",
+    newBest: false,
+    won: false,
+    over: false,
+  };
+}
+
+// Floating text. x is staggered by +/-10 px from creation order (deterministic).
+export function addPopup(world, x, y, text, color, size, life, pill, rise) {
+  world.popupCounter += 1;
+  const offset = ((world.popupCounter % 3) - 1) * 10;
+  world.popups.push({
+    x: x + offset,
+    y,
+    text,
+    color,
+    size,
+    life,
+    maxLife: life,
+    pill: !!pill,
+    rise: rise || 16,
+  });
+}
+
+function deny(world, bedIndex, reason) {
+  world.denyReason = reason;
+  const c = bedIndex >= 0 ? bedCenter(bedIndex) : { x: 640, y: 240 };
+  addPopup(world, c.x, c.y - 10, reason, "#fff8e7", 13, 1.2, true, 12);
+  return EVENT_DENY;
+}
+
+// Green Thumb meter. Returns EVENT_THUMB when the meter fills up.
+function addMeter(world, n) {
+  if (world.thumbActive) return 0;
+  world.greenThumb = Math.min(GREEN_THUMB_MAX, world.greenThumb + n);
+  if (world.greenThumb >= GREEN_THUMB_MAX) {
+    world.greenThumb = 0;
+    world.thumbActive = true;
+    addPopup(world, 640, 200, "GREEN THUMB!", "#ffd43b", 26, 1.6, false, 0);
+    return EVENT_THUMB;
   }
-  if (bestD > 130 * 130) return -1;
-  return best;
+  return 0;
 }
 
 export function plantSeed(world, bedIndex) {
   const bed = world.beds[bedIndex];
-  if (!bed || bed.crop || bed.weed) return false;
-  const crop = CROPS[world.selected];
-  if (world.seeds[crop.id] <= 0) return false;
-  world.seeds[crop.id] -= 1;
-  bed.crop = crop.id;
-  bed.stage = STAGE_SEED;
-  bed.growth = 0;
+  if (!bed) return 0;
+  if (bed.crop) return deny(world, bedIndex, "Bed is full");
+  if (bed.weed) return deny(world, bedIndex, "Pull the weed first");
+  if (world.seeds[world.selected] <= 0) return deny(world, bedIndex, "No seeds left");
+  world.seeds[world.selected] -= 1;
+  bed.crop = { type: world.selected, growth: 0 };
   bed.watered = false;
-  world.gardener.planting = 0.35;
-  return true;
+  bed.golden = false;
+  world.planting = 0.6;
+  return EVENT_PLANT | addMeter(world, 1);
 }
 
 export function waterBed(world, bedIndex) {
   const bed = world.beds[bedIndex];
-  if (!bed || !bed.crop || bed.stage === STAGE_MATURE) return false;
-  if (world.water < WATER_COST) return false;
+  if (!bed) return 0;
+  if (!bed.crop) return deny(world, bedIndex, "Nothing to water");
+  if (bed.watered) return deny(world, bedIndex, "Already watered");
+  if (world.water < WATER_COST) return deny(world, bedIndex, "Need 10 water");
   world.water -= WATER_COST;
   bed.watered = true;
-  world.gardener.watering = 0.6;
-  return true;
+  world.watering = 1;
+  return EVENT_WATER | addMeter(world, 1);
 }
 
 export function harvestBed(world, bedIndex) {
   const bed = world.beds[bedIndex];
-  if (!bed || !bed.crop || bed.stage !== STAGE_MATURE) return false;
-  const crop = CROPS.find((c) => c.id === bed.crop);
-  world.harvest[bed.crop] += 1;
-  world.harvestedTotal += 1;
-  world.coins += crop.sellCoins;
+  if (!bed || !world.allowHarvest) return 0;
+  const crop = bed.crop;
+  if (!crop || stageOf(crop) < 3) return deny(world, bedIndex, "Nothing to harvest");
+  const def = CROPS[crop.type];
+  let pay = def.sell;
+  if (bed.golden) pay *= 3;
+  if (world.thumbActive) pay *= 2;
+  world.coins += pay;
+  world.harvested[crop.type] += 1;
+  world.harvestedTotal = Math.min(world.harvestedTotal + 1, world.harvestCap);
+  const c = bedCenter(bedIndex);
+  if (bed.golden) {
+    addPopup(world, c.x, c.y - 14, "GOLDEN +" + pay + "c", "#ffd43b", 20, 1.0, false, 16);
+  } else {
+    addPopup(world, c.x, c.y - 14, "+" + pay + "c", "#ffd43b", 16, 1.0, false, 16);
+  }
   bed.crop = null;
-  bed.stage = STAGE_SEED;
-  bed.growth = 0;
+  bed.golden = false;
   bed.watered = false;
-  world.gardener.harvesting = 0.4;
-  return true;
+  world.harvesting = 0.6;
+  return EVENT_HARVEST | addMeter(world, 2);
 }
 
-export function pullWeed(world, bedIndex) {
+// Pull clears a pest first, then a weed.
+export function pullBed(world, bedIndex) {
   const bed = world.beds[bedIndex];
-  if (!bed || !bed.weed) return false;
-  bed.weed = false;
-  return true;
+  if (!bed) return 0;
+  if (bed.pest) {
+    bed.pest = false;
+    return EVENT_WEED | addMeter(world, 1);
+  }
+  if (bed.weed) {
+    bed.weed = false;
+    return EVENT_WEED | addMeter(world, 1);
+  }
+  return deny(world, bedIndex, "No weed here");
 }
 
-export function buySeeds(world, cropIndex) {
-  const crop = CROPS[cropIndex];
-  if (world.coins < crop.seedPrice) return false;
-  world.coins -= crop.seedPrice;
-  world.seeds[crop.id] += 1;
-  return true;
+export function buySeeds(world) {
+  const def = CROPS[world.selected];
+  if (world.coins < def.price) {
+    world.denyReason = "Not enough coins for " + def.name + " seeds";
+    const idx = CROP_ORDER.indexOf(world.selected);
+    const px = PACKET_X0 + idx * (PACKET_W + PACKET_GAP) + PACKET_W / 2;
+    addPopup(world, px, PACKET_Y + 28, world.denyReason, "#fff8e7", 13, 1.2, true, 12);
+    return EVENT_DENY;
+  }
+  world.coins -= def.price;
+  world.seeds[world.selected] += 1;
+  return EVENT_BUY;
 }
 
-export function endDay(world) {
-  let grew = 0;
+function hitsBed(world, x, y) {
+  for (let i = 0; i < BED_COUNT; i++) {
+    const r = bedRect(i);
+    if (x >= r.x - 8 && x <= r.x + r.w + 8 && y >= r.y - 8 && y <= r.y + r.h + 8) return true;
+  }
+  return false;
+}
+
+function endDay(world) {
+  let events = EVENT_DAY;
+  const oldSeason = seasonIndexOf(world);
+  let grown = 0;
   let weeds = 0;
-  const season = seasonIndex(world);
-  for (const bed of world.beds) {
-    if (bed.crop && bed.stage < STAGE_MATURE && bed.watered) {
-      const crop = CROPS.find((c) => c.id === bed.crop);
-      let steps = 1;
-      if (crop.season === season) steps += 1;
-      bed.growth += steps;
-      const need = crop.daysToMature;
-      const stage = Math.min(STAGE_MATURE, Math.floor((bed.growth / need) * 4));
-      if (stage > bed.stage) grew += 1;
-      bed.stage = stage;
-      if (bed.stage === STAGE_MATURE) bed.sparkle = 1;
+  let pestText = "";
+
+  for (let i = 0; i < world.beds.length; i++) {
+    const bed = world.beds[i];
+    if (!bed.crop) continue;
+    if (bed.pest) {
+      // A pested bed does not grow and loses one growth step.
+      bed.crop.growth = Math.max(0, bed.crop.growth - 1);
+      bed.watered = false;
+      continue;
+    }
+    if (!bed.watered) continue;
+    const oldStage = stageOf(bed.crop);
+    let steps = 1;
+    if (CROPS[bed.crop.type].season === oldSeason) steps += 1;
+    if (world.thumbActive) steps += 1;
+    bed.crop.growth += steps;
+    grown += 1;
+    if (oldStage < 3 && stageOf(bed.crop) === 3 && world.rng.chance(GOLDEN_CHANCE)) {
+      bed.golden = true;
     }
     bed.watered = false;
   }
-  if (world.rng() < WEED_CHANCE) {
+
+  // Weeds: one random empty bed.
+  if (world.rng.chance(WEED_CHANCE)) {
     const empty = [];
     for (let i = 0; i < world.beds.length; i++) {
       if (!world.beds[i].crop && !world.beds[i].weed) empty.push(i);
     }
     if (empty.length > 0) {
-      const pick = empty[pickIndex(world.rng, empty.length)];
-      world.beds[pick].weed = true;
-      weeds += 1;
+      world.beds[world.rng.pick(empty)].weed = true;
+      weeds = 1;
     }
   }
+
+  // Pests: from day 4 onwards, one random growing (stage 1 or 2) crop.
+  const nextDayIndex = world.dayIndex + 1;
+  if (nextDayIndex >= PEST_MIN_DAY && world.rng.chance(PEST_CHANCE)) {
+    const candidates = [];
+    for (let i = 0; i < world.beds.length; i++) {
+      const bed = world.beds[i];
+      if (!bed.crop || bed.weed || bed.pest) continue;
+      const s = stageOf(bed.crop);
+      if (s === 1 || s === 2) candidates.push(i);
+    }
+    if (candidates.length > 0) {
+      const pick = world.rng.pick(candidates);
+      world.beds[pick].pest = true;
+      pestText = "Pests on the " + CROPS[world.beds[pick].crop.type].plural + "!";
+      world.lastPestText = pestText;
+      events |= EVENT_PEST;
+    }
+  }
+
+  // Rain: the next day is rainy (day 1 is never rainy; dayIndex only grows).
+  world.rainy = false;
+  if (world.rng.chance(RAIN_CHANCE)) {
+    world.rainy = true;
+    events |= EVENT_RAIN;
+  }
+  if (world.rainy) {
+    for (const bed of world.beds) {
+      if (bed.crop) bed.watered = true;
+    }
+    world.water = WATER_MAX;
+  }
+
+  // Green Thumb lasts until the current day ends.
+  world.thumbActive = false;
   world.water = Math.min(WATER_MAX, world.water + WATER_DAY_REFILL);
-  world.dayIndex += 1;
+  world.dayIndex = nextDayIndex;
   world.dayTime = 0;
-  const parts = [];
-  if (grew > 0) parts.push(grew + (grew === 1 ? " crop grew" : " crops grew"));
-  if (weeds > 0) parts.push(weeds + " weed sprouted");
-  world.daySummary = parts.length > 0
-    ? "Day " + dayNumber(world) + ": " + parts.join(", ")
-    : "Day " + dayNumber(world) + " begins";
-  world.summaryTime = 3;
-  if (world.harvestedTotal >= GOAL_HARVESTS && !world.staging) {
+
+  const newSeason = seasonIndexOf(world);
+  if (newSeason !== oldSeason) {
+    world.seasonBanner = SEASONS[newSeason].name + " has arrived";
+    world.seasonBannerTime = 4;
+  }
+
+  let summary = "Day " + world.dayIndex + ": " + grown + " crop" + (grown === 1 ? "" : "s") + " grew";
+  if (weeds > 0) summary += ", 1 weed sprouted";
+  if (pestText) summary += ". " + pestText;
+  if (world.rainy) summary = "Rainy day: free watering! " + summary;
+  world.daySummary = summary;
+  world.daySummaryTime = 4;
+
+  if (world.harvestedTotal >= GOAL_HARVESTS) {
     world.won = true;
     world.over = true;
-    world.score = world.coins + world.harvestedTotal * 10;
-    return EVENT_DAY | EVENT_WIN;
-  }
-  if (world.dayIndex >= TOTAL_DAYS && !world.staging) {
+    events |= EVENT_WIN;
+  } else if (world.dayIndex >= TOTAL_DAYS) {
     world.over = true;
-    world.score = world.coins + world.harvestedTotal * 10;
-    return EVENT_DAY | EVENT_OVER;
-  }
-  return EVENT_DAY;
-}
-
-// input: { moveX, moveY, plant, water, harvest, pull, select, buy, targetX, targetY, hasTarget, clickBed }
-export function stepWorld(world, dt, input) {
-  let events = 0;
-  if (!world.started || world.paused || world.over) return events;
-  const g = world.gardener;
-  if (g.planting > 0) g.planting -= dt;
-  if (g.watering > 0) g.watering -= dt;
-  if (g.harvesting > 0) g.harvesting -= dt;
-  if (world.summaryTime > 0) world.summaryTime -= dt;
-  for (const bed of world.beds) {
-    if (bed.sparkle > 0) bed.sparkle = Math.max(0, bed.sparkle - dt * 0.5);
-  }
-  world.water = Math.min(WATER_MAX, world.water + dt * 0.55);
-
-  let mx = input.moveX || 0;
-  let my = input.moveY || 0;
-  if (input.hasTarget) {
-    const dx = input.targetX - g.x;
-    const dy = input.targetY - g.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist > 6) {
-      mx = dx / dist;
-      my = dy / dist;
-    } else {
-      mx = 0;
-      my = 0;
-    }
-  }
-  const len = Math.sqrt(mx * mx + my * my);
-  if (len > 0.01) {
-    const speed = 175;
-    g.x = Math.max(96, Math.min(1184, g.x + (mx / Math.max(1, len)) * speed * dt));
-    g.y = Math.max(96, Math.min(384, g.y + (my / Math.max(1, len)) * speed * dt));
-    if (Math.abs(mx) > 0.05) g.face = mx > 0 ? 1 : -1;
-    g.walking = true;
-  } else {
-    g.walking = false;
-  }
-
-  let bedIndex = -1;
-  if (typeof input.clickBed === "number" && input.clickBed >= 0) {
-    bedIndex = input.clickBed;
-  } else {
-    bedIndex = bedNearGardener(world);
-  }
-
-  if (input.select >= 0 && input.select < CROPS.length) {
-    world.selected = input.select;
-  }
-  if (input.buy >= 0) buySeeds(world, input.buy);
-
-  if (bedIndex >= 0) {
-    const bed = world.beds[bedIndex];
-    if (input.plant) {
-      if (plantSeed(world, bedIndex)) events |= EVENT_PLANT;
-      else events |= EVENT_DENY;
-    }
-    if (input.water) {
-      if (waterBed(world, bedIndex)) events |= EVENT_WATER;
-      else if (bed.crop && bed.stage < STAGE_MATURE) events |= EVENT_DENY;
-    }
-    if (input.harvest) {
-      if (harvestBed(world, bedIndex)) events |= EVENT_HARVEST;
-      else if (bed.weed) {
-        if (pullWeed(world, bedIndex)) events |= EVENT_WEED;
-      } else if (bed.crop) events |= EVENT_DENY;
-    }
-    if (input.pull) {
-      if (pullWeed(world, bedIndex)) events |= EVENT_WEED;
-      else if (bed.crop && bed.stage === STAGE_MATURE) {
-        if (harvestBed(world, bedIndex)) events |= EVENT_HARVEST;
-      }
-    }
-  }
-
-  world.dayTime += dt;
-  if (world.dayTime >= DAY_LENGTH) {
-    events |= endDay(world);
+    events |= EVENT_OVER;
   }
   return events;
 }
 
-export function resetWorld(world, seed) {
-  const fresh = createWorld(seed || world.seed);
-  for (const key of Object.keys(fresh)) world[key] = fresh[key];
-  world.started = true;
+export function stepWorld(world, input, dt) {
+  let events = 0;
+  world.time += dt;
+  world.water = Math.min(WATER_MAX, world.water + WATER_REGEN * dt);
+  if (world.watering > 0) world.watering = Math.max(0, world.watering - dt);
+  if (world.harvesting > 0) world.harvesting = Math.max(0, world.harvesting - dt);
+  if (world.planting > 0) world.planting = Math.max(0, world.planting - dt);
+  if (world.daySummaryTime > 0) world.daySummaryTime = Math.max(0, world.daySummaryTime - dt);
+  if (world.seasonBannerTime > 0) world.seasonBannerTime = Math.max(0, world.seasonBannerTime - dt);
+  for (let i = world.popups.length - 1; i >= 0; i--) {
+    world.popups[i].life -= dt;
+    if (world.popups[i].life <= 0) world.popups.splice(i, 1);
+  }
+
+  // Gardener movement, axis separated, beds are obstacles (rects expanded by 8).
+  const speed = GARDENER_SPEED;
+  let mx = input.moveX || 0;
+  let my = input.moveY || 0;
+  if (mx !== 0 || my !== 0) {
+    const len = Math.hypot(mx, my);
+    mx /= len;
+    my /= len;
+  } else if (input.pointer && input.pointer.hasTarget) {
+    const dx = input.pointer.x - world.gardener.x;
+    const dy = input.pointer.y - world.gardener.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 4) {
+      input.pointer.hasTarget = false;
+    } else {
+      mx = dx / dist;
+      my = dy / dist;
+    }
+  }
+  if (mx !== 0) {
+    const nx = world.gardener.x + mx * speed * dt;
+    if (!hitsBed(world, nx, world.gardener.y)) world.gardener.x = nx;
+  }
+  if (my !== 0) {
+    const ny = world.gardener.y + my * speed * dt;
+    if (!hitsBed(world, world.gardener.x, ny)) world.gardener.y = ny;
+  }
+  world.gardener.x = Math.max(16, Math.min(1264, world.gardener.x));
+  world.gardener.y = Math.max(96, Math.min(384, world.gardener.y));
+
+  // Actions. A clicked bed wins over the bed near the gardener.
+  const clicked = input.pointer ? input.pointer.clickedBed : null;
+  const near = bedNearGardener(world);
+  const target = clicked !== null && clicked !== undefined && clicked >= 0 ? clicked : near;
+  if (input.select) world.selected = input.select;
+  if (input.plant && target !== null && target >= 0) events |= plantSeed(world, target);
+  if (input.water && target !== null && target >= 0) events |= waterBed(world, target);
+  if (input.harvest && target !== null && target >= 0) events |= harvestBed(world, target);
+  if (input.pull && target !== null && target >= 0) events |= pullBed(world, target);
+  if (input.buy) events |= buySeeds(world);
+
+  // Day clock.
+  world.dayTime += dt;
+  if (world.dayTime >= DAY_LENGTH && !world.over) {
+    events |= endDay(world);
+  }
+  return events;
 }

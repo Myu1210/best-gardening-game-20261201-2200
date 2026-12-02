@@ -1,22 +1,20 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sunny Plot, a cozy gardening game</title>
+<title>Sunny Plot</title>
 <style>
-  html, body { margin: 0; padding: 0; background: #2b2118; height: 100%; }
-  body { display: flex; align-items: center; justify-content: center; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #wrap { width: min(100vw, calc(100vh * 1280 / 480)); }
-  canvas { display: block; width: 100%; height: auto; background: #7ec850; touch-action: none; }
+  html, body { margin: 0; padding: 0; background: #2b2118; height: 100%; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; background: #7ec850; }
+  canvas:focus-visible { outline: 3px solid #ffd43b; outline-offset: 2px; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>
 </head>
 <body>
-<div id="wrap">
-  <canvas id="game" width="1280" height="480" aria-label="Sunny Plot garden game"></canvas>
-  <p id="status" class="visually-hidden" aria-live="polite">Sunny Plot. Press Space to start.</p>
-</div>
+<noscript><p style="color:#fff8e7;text-align:center">Sunny Plot needs JavaScript to play.</p></noscript>
+<canvas id="game" width="1280" height="480" role="img" aria-label="Sunny Plot garden game" tabindex="0"></canvas>
+<p id="status" class="visually-hidden" aria-live="polite"></p>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
