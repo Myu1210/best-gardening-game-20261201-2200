@@ -9,7 +9,7 @@ import {
   PACKET_X0, PACKET_W, PACKET_GAP, PACKET_Y,
 } from "./config.js";
 import { createRng } from "./random.js";
-import { createSoil, moistureOf, moistureSteps, moistureLabel, waterSoil, soakSoil, dryOneDay } from "./soil.js";
+import { createSoil, moistureOf, moistureSteps, moistureLabel, waterSoil, soakSoil, dryOneDay, MOISTURE_MAX } from "./soil.js";
 import { createBee, pickBeeBed } from "./bees.js";
 
 export const EVENT_PLANT = 1;
@@ -178,12 +178,16 @@ export function plantSeed(world, bedIndex) {
   if (world.selected === "berry" && seasonIndexOf(world) !== CROPS.berry.season) {
     return deny(world, bedIndex, "Berries grow in Winter only");
   }
+  const daysLeft = TOTAL_DAYS - world.dayIndex;
+  if (daysLeft < CROPS[world.selected].days) {
+    return deny(world, bedIndex, "Not enough days left for " + CROPS[world.selected].name);
+  }
   if (world.seeds[world.selected] <= 0) return deny(world, bedIndex, "No seeds left");
   world.seeds[world.selected] -= 1;
   bed.crop = { type: world.selected, growth: 0 };
   bed.watered = false;
   bed.golden = false;
-  world.soil.levels[bedIndex] = 1;
+  world.soil.levels[bedIndex] = 0;
   world.planting = 0.6;
   const c = bedCenter(bedIndex);
   addPopup(world, c.x, c.y - 14, "Planted " + CROPS[world.selected].name, "#fff8e7", 14, 1.0, false, 16);
@@ -194,7 +198,7 @@ export function waterBed(world, bedIndex) {
   const bed = world.beds[bedIndex];
   if (!bed) return 0;
   if (!bed.crop) return deny(world, bedIndex, "Nothing to water");
-  if (bed.watered) return deny(world, bedIndex, "Already watered");
+  if (moistureOf(world.soil, bedIndex) >= MOISTURE_MAX) return deny(world, bedIndex, "Already soaked");
   if (world.water < WATER_COST) return deny(world, bedIndex, "Need 10 water");
   world.water -= WATER_COST;
   bed.watered = true;
@@ -228,6 +232,11 @@ export function harvestBed(world, bedIndex) {
   bed.crop = null;
   bed.golden = false;
   bed.watered = false;
+  world.soil.levels[bedIndex] = 0;
+  if (world.bee.bed === bedIndex) {
+    world.bee.bed = -1;
+    world.bee.crop = "";
+  }
   world.harvesting = 0.6;
   return EVENT_HARVEST | addMeter(world, 2);
 }
@@ -282,7 +291,6 @@ function endDay(world) {
     if (bed.pest) {
       // A pested bed does not grow and loses one growth step.
       bed.crop.growth = Math.max(0, bed.crop.growth - 1);
-      bed.watered = false;
       continue;
     }
     // Growth follows soil moisture, which carries across days: soaked
@@ -364,35 +372,47 @@ function endDay(world) {
     world.seasonBannerTime = 4;
   }
 
+  // The bee visits one growing bed and helps it grow one extra step.
+  // It runs BEFORE the summary is built, so a crop the bee matures
+  // counts as ready, can go golden, and counts towards crops grown.
+  // A dry bed gets no visit: the bee needs moisture to work with.
+  const beeCandidates = [];
+  for (let i = 0; i < world.beds.length; i++) {
+    const bed = world.beds[i];
+    if (!bed.crop || bed.weed || bed.pest) continue;
+    if (moistureOf(world.soil, i) === 0) continue;
+    const s = stageOf(bed.crop);
+    if (s === 1 || s === 2) beeCandidates.push(i);
+  }
+  const beeBed = pickBeeBed(world.rng, beeCandidates);
+  let beeText = "";
+  if (beeBed >= 0) {
+    const bed = world.beds[beeBed];
+    world.bee.bed = beeBed;
+    world.bee.crop = bed.crop.type;
+    if (stageOf(bed.crop) < 3) {
+      const oldStage = stageOf(bed.crop);
+      bed.crop.growth += 1;
+      grown += 1;
+      if (oldStage < 3 && stageOf(bed.crop) === 3 && world.rng.chance(GOLDEN_CHANCE)) {
+        bed.golden = true;
+      }
+      const c = bedCenter(beeBed);
+      addPopup(world, c.x, c.y - 14, "Bee helped the " + CROPS[bed.crop.type].plural + "!", "#ffd43b", 13, 1.4, false, 16);
+    }
+    beeText = ", bee visited the " + CROPS[bed.crop.type].plural;
+  } else {
+    world.bee.bed = -1;
+    world.bee.crop = "";
+  }
+
   let summary = "Day " + world.dayIndex + ": " + grown + " crop" + (grown === 1 ? "" : "s") + " grew";
   let ready = 0;
   for (const bed of world.beds) {
     if (bed.crop && stageOf(bed.crop) === 3) ready += 1;
   }
   if (ready > 0) summary += ", " + ready + " ready to harvest";
-  // The bee visits one growing bed and helps it grow one extra step.
-  const beeCandidates = [];
-  for (let i = 0; i < world.beds.length; i++) {
-    const bed = world.beds[i];
-    if (!bed.crop || bed.weed || bed.pest) continue;
-    const s = stageOf(bed.crop);
-    if (s === 1 || s === 2) beeCandidates.push(i);
-  }
-  const beeBed = pickBeeBed(world.rng, beeCandidates);
-  if (beeBed >= 0) {
-    const bed = world.beds[beeBed];
-    world.bee.bed = beeBed;
-    world.bee.crop = bed.crop.type;
-    if (stageOf(bed.crop) < 3) {
-      bed.crop.growth += 1;
-      const c = bedCenter(beeBed);
-      addPopup(world, c.x, c.y - 14, "Bee helped the " + CROPS[bed.crop.type].plural + "!", "#ffd43b", 13, 1.4, false, 16);
-    }
-    summary += ", bee visited the " + CROPS[bed.crop.type].plural;
-  } else {
-    world.bee.bed = -1;
-    world.bee.crop = "";
-  }
+  summary += beeText;
   if (weeds > 0) summary += ", 1 weed sprouted";
   if (pestText) summary += ". " + pestText;
   if (world.rainy) summary = "Rainy day: free watering! " + summary;

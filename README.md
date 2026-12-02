@@ -25,10 +25,12 @@ harvest 12 crops before the end of day 28 to win.
   button, to buy more seeds with coins.
 - Plant: stand next to a bed and press Space, or click the bed.
 - Water: press W, or click a bed with a growing crop. Watered soil turns
-  dark. A bed that is already watered cannot be watered again. Watering
-  soaks the soil: the droplets on each bed show its moisture, which dries
-  one step a day, so one good watering keeps a bed growing for up to
-  three days. Soaked soil grows two steps a day, dry soil none.
+  dark. Each watering adds two steps of moisture, and a bed can be watered
+  again until it is Soaked. The droplets on each bed show its moisture,
+  which dries one step a day, so one watering keeps a bed growing for two
+  days, and watering it to Soaked keeps it growing for three days. Soaked
+  soil grows two steps a day, dry soil none. A freshly planted seed starts
+  dry, so water it the same day or it will not grow.
 - Harvest: press E on a mature crop, or click it. Mature crops glow gold.
 - Pull weeds and pests: press Q, or click the bed. Pests appear from
   day 4 on growing crops and stop them growing until pulled.

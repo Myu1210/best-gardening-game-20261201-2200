@@ -82,9 +82,11 @@ function forceGrowing(world, index, type, growth) {
 }
 
 // Force a bed to a growth stage (0 seed, 1 sprout, 2 growing, 3 mature).
+// stageOf = floor(growth*3/days), so stage 1 starts at ceil(days/3)
+// and stage 2 at ceil(2*days/3) (2/4 for pumpkin/sunflower, not 1).
 function forceStage(world, index, type, stage) {
   const days = CROPS[type].days;
-  const growth = stage === 0 ? 0 : stage === 1 ? 1 : stage === 2 ? days - 1 : days;
+  const growth = stage === 0 ? 0 : stage === 1 ? Math.ceil(days / 3) : stage === 2 ? Math.ceil((2 * days) / 3) : days;
   forceGrowing(world, index, type, growth);
 }
 
@@ -153,6 +155,8 @@ export function stageShot(name, world) {
     world.coins = 24;
     world.greenThumb = 18;
     world.selected = "tomato";
+    // Cover theme is clear: never inherit rain from the runDays autopilot.
+    world.rainy = false;
     // Gardener watering the sprout bed, can in hand with droplets.
     const c = bedCenter(1);
     world.gardener.x = c.x;
@@ -186,6 +190,8 @@ export function stageShot(name, world) {
     forceMature(world, 9, "tomato");
     world.beds[9].golden = true;
     world.greenThumb = 18;
+    // Plant theme is clear.
+    world.rainy = false;
     stageSoilAndBee(world);
     return "play";
   }
@@ -253,6 +259,8 @@ export function stageShot(name, world) {
     world.gardener.y = 282;
     // One still-growing bed so the bee has a flower to visit.
     forceGrowing(world, 13, "sunflower", 2);
+    // Grow theme is rainy.
+    world.rainy = true;
     stageSoilAndBee(world);
     return "play";
   }
@@ -305,6 +313,8 @@ export function stageShot(name, world) {
     world.harvesting = 0.4;
     // One still-growing bed so the bee has a flower to visit.
     forceGrowing(world, 13, "sunflower", 2);
+    // Harvest theme is clear.
+    world.rainy = false;
     stageSoilAndBee(world);
     // Tidy end-of-day summary banner, with the real ready count.
     let readyNow = 0;
