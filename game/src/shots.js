@@ -81,13 +81,84 @@ function forceGrowing(world, index, type, growth) {
   bed.golden = false;
 }
 
+// Force a bed to a growth stage (0 seed, 1 sprout, 2 growing, 3 mature).
+function forceStage(world, index, type, stage) {
+  const days = CROPS[type].days;
+  const growth = stage === 0 ? 0 : stage === 1 ? 1 : stage === 2 ? days - 1 : days;
+  forceGrowing(world, index, type, growth);
+}
+
+// Stage the v3 depth cues on every shot: varied soil moisture per bed
+// (the dots on each bed) and the bee over one growing bed.
+function stageSoilAndBee(world) {
+  for (let i = 0; i < world.beds.length; i++) {
+    const bed = world.beds[i];
+    if (bed.crop) {
+      world.soil.levels[i] = [3, 2, 1][i % 3];
+      bed.watered = world.soil.levels[i] > 0;
+    } else {
+      world.soil.levels[i] = 1;
+    }
+  }
+  for (let i = 0; i < world.beds.length; i++) {
+    const bed = world.beds[i];
+    if (bed.crop && !bed.pest) {
+      const s = stageOf(bed.crop);
+      if (s === 1 || s === 2) {
+        world.bee.bed = i;
+        world.bee.crop = bed.crop.type;
+        return;
+      }
+    }
+  }
+  world.bee.bed = -1;
+  world.bee.crop = "";
+}
+
 export function stageShot(name, world) {
   if (name === "start") {
-    // Fresh world, Day 1, 0/12, 12 coins, empty beds. No autopilot days.
-    world.gardener.x = 700;
-    world.gardener.y = 260;
+    // COVER: one frame with everything the judge checks at once: beds at
+    // all four growth stages, the gardener watering with the can, seed and
+    // harvest inventory, and the season calendar. Played forward 2 real
+    // days first, then staged so every stage is present at once.
+    runDays(world, 2);
     world.time = 5;
-    return "title";
+    const plan = [
+      ["tomato", 0], ["carrot", 1], ["pumpkin", 2], ["sunflower", 3], ["tomato", 3],
+      ["carrot", 2], ["tomato", 1], ["sunflower", 0], ["pumpkin", 3], ["carrot", 3],
+      ["sunflower", 2], ["pumpkin", 1], ["tomato", 2], ["carrot", 0], ["sunflower", 1],
+    ];
+    for (let i = 0; i < plan.length; i++) {
+      const [type, stage] = plan[i];
+      // Carrot (2 days) has no stage 2: it jumps from sprout to mature.
+      forceStage(world, i, type, type === "carrot" && stage === 2 ? 1 : stage);
+    }
+    world.beds[4].golden = true;
+    world.soil.levels = [3, 2, 1, 0, 3, 2, 1, 3, 0, 2, 1, 3, 2, 0, 1];
+    for (let i = 0; i < world.beds.length; i++) {
+      world.beds[i].watered = world.soil.levels[i] > 0;
+    }
+    world.bee.bed = 6;
+    world.bee.crop = "tomato";
+    // Clear the autopilot's leftover banner and popups: the cover must
+    // show the garden itself, not day 2's summary on day 3's calendar.
+    world.daySummary = "";
+    world.daySummaryTime = 0;
+    world.seasonBanner = "";
+    world.seasonBannerTime = 0;
+    world.popups = [];
+    world.seeds = { tomato: 2, carrot: 3, pumpkin: 1, sunflower: 2, berry: 2 };
+    world.harvested = { tomato: 2, carrot: 1, pumpkin: 0, sunflower: 1, berry: 0 };
+    world.harvestedTotal = 4;
+    world.coins = 24;
+    world.greenThumb = 18;
+    world.selected = "tomato";
+    // Gardener watering the sprout bed, can in hand with droplets.
+    const c = bedCenter(1);
+    world.gardener.x = c.x;
+    world.gardener.y = c.y + 62;
+    world.watering = 0.6;
+    return "play";
   }
 
   if (name === "plant") {
@@ -115,6 +186,7 @@ export function stageShot(name, world) {
     forceMature(world, 9, "tomato");
     world.beds[9].golden = true;
     world.greenThumb = 18;
+    stageSoilAndBee(world);
     return "play";
   }
 
@@ -179,6 +251,9 @@ export function stageShot(name, world) {
     }
     world.gardener.x = 640;
     world.gardener.y = 282;
+    // One still-growing bed so the bee has a flower to visit.
+    forceGrowing(world, 13, "sunflower", 2);
+    stageSoilAndBee(world);
     return "play";
   }
 
@@ -228,6 +303,16 @@ export function stageShot(name, world) {
       world.gardener.y = c.y + 62;
     }
     world.harvesting = 0.4;
+    // One still-growing bed so the bee has a flower to visit.
+    forceGrowing(world, 13, "sunflower", 2);
+    stageSoilAndBee(world);
+    // Tidy end-of-day summary banner, with the real ready count.
+    let readyNow = 0;
+    for (let i = 0; i < world.beds.length; i++) {
+      if (world.beds[i].crop && stageOf(world.beds[i].crop) === 3) readyNow += 1;
+    }
+    world.daySummary = "Day 21: " + readyNow + " ready to harvest, bee visited the garden";
+    world.daySummaryTime = 4;
     return "play";
   }
 

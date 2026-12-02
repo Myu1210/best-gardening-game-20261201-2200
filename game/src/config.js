@@ -51,13 +51,17 @@ export const GARDENER_START_X = 640;
 export const GARDENER_START_Y = 282;
 
 // Crops: price, sell value, days to mature, favourite season, starting seeds.
+// Harvest schedules are spread on purpose: carrot fast (2d), tomato and
+// berry medium (3d), sunflower slow-medium (4d), pumpkin slow (6d). Berry
+// is the seasonal crop: it only grows in Winter.
 export const CROPS = {
   tomato: { key: "tomato", name: "Tomato", plural: "tomatoes", price: 4, sell: 8, days: 3, season: 1, seeds: 3, colour: "#e03131", leaf: "#2f9e44" },
   carrot: { key: "carrot", name: "Carrot", plural: "carrots", price: 3, sell: 5, days: 2, season: 0, seeds: 3, colour: "#f08c00", leaf: "#2f9e44" },
-  pumpkin: { key: "pumpkin", name: "Pumpkin", plural: "pumpkins", price: 6, sell: 12, days: 4, season: 2, seeds: 2, colour: "#e8590c", leaf: "#2f9e44" },
-  sunflower: { key: "sunflower", name: "Sunflower", plural: "sunflowers", price: 5, sell: 7, days: 3, season: 1, seeds: 2, colour: "#ffd43b", leaf: "#2f9e44" },
+  pumpkin: { key: "pumpkin", name: "Pumpkin", plural: "pumpkins", price: 6, sell: 12, days: 6, season: 2, seeds: 2, colour: "#e8590c", leaf: "#2f9e44" },
+  sunflower: { key: "sunflower", name: "Sunflower", plural: "sunflowers", price: 5, sell: 7, days: 4, season: 1, seeds: 2, colour: "#ffd43b", leaf: "#2f9e44" },
+  berry: { key: "berry", name: "Berry", plural: "berries", price: 7, sell: 14, days: 3, season: 3, seeds: 2, colour: "#7b2fbe", leaf: "#2f9e44" },
 };
-export const CROP_ORDER = ["tomato", "carrot", "pumpkin", "sunflower"];
+export const CROP_ORDER = ["tomato", "carrot", "pumpkin", "sunflower", "berry"];
 
 // Seasons: name, grass and sky. Palettes are pushed apart in v2.
 export const SEASONS = [
@@ -92,15 +96,16 @@ export const PALETTE = {
 export const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
 // Inventory layout: packets y 418..474 inside the band y 392..480.
+// Five packets at 118 px fit beside the basket, water meter and BUY button.
 export const PACKET_X0 = 16;
-export const PACKET_W = 150;
-export const PACKET_GAP = 8;
+export const PACKET_W = 118;
+export const PACKET_GAP = 6;
 export const PACKET_Y = 418;
 export const PACKET_H = 56;
-export const BASKET_X = 656;
-export const WATER_X = 916;
-export const WATER_BAR_X = 936;
-export const WATER_BAR_W = 198;
+export const BASKET_X = 648;
+export const WATER_X = 900;
+export const WATER_BAR_X = 920;
+export const WATER_BAR_W = 180;
 export const BUY_X = 1150;
 export const BUY_Y = 418;
 export const BUY_W = 114;

@@ -9,6 +9,8 @@ import {
   PACKET_X0, PACKET_W, PACKET_GAP, PACKET_Y,
 } from "./config.js";
 import { createRng } from "./random.js";
+import { createSoil, moistureOf, moistureSteps, moistureLabel, waterSoil, soakSoil, dryOneDay } from "./soil.js";
+import { createBee, pickBeeBed } from "./bees.js";
 
 export const EVENT_PLANT = 1;
 export const EVENT_WATER = 2;
@@ -99,12 +101,14 @@ export function createWorld(seed) {
     coins: 12,
     seeds,
     selected: "tomato",
-    harvested: { tomato: 0, carrot: 0, pumpkin: 0, sunflower: 0 },
+    harvested: { tomato: 0, carrot: 0, pumpkin: 0, sunflower: 0, berry: 0 },
     harvestedTotal: 0,
     harvestCap: 999,
     allowHarvest: true,
     water: WATER_MAX,
     beds,
+    soil: createSoil(BED_COUNT),
+    bee: createBee(),
     gardener: { x: GARDENER_START_X, y: GARDENER_START_Y },
     watering: 0,
     harvesting: 0,
@@ -171,12 +175,18 @@ export function plantSeed(world, bedIndex) {
   if (!bed) return 0;
   if (bed.crop) return deny(world, bedIndex, "Bed is full");
   if (bed.weed) return deny(world, bedIndex, "Pull the weed first");
+  if (world.selected === "berry" && seasonIndexOf(world) !== CROPS.berry.season) {
+    return deny(world, bedIndex, "Berries grow in Winter only");
+  }
   if (world.seeds[world.selected] <= 0) return deny(world, bedIndex, "No seeds left");
   world.seeds[world.selected] -= 1;
   bed.crop = { type: world.selected, growth: 0 };
   bed.watered = false;
   bed.golden = false;
+  world.soil.levels[bedIndex] = 1;
   world.planting = 0.6;
+  const c = bedCenter(bedIndex);
+  addPopup(world, c.x, c.y - 14, "Planted " + CROPS[world.selected].name, "#fff8e7", 14, 1.0, false, 16);
   return EVENT_PLANT | addMeter(world, 1);
 }
 
@@ -188,7 +198,10 @@ export function waterBed(world, bedIndex) {
   if (world.water < WATER_COST) return deny(world, bedIndex, "Need 10 water");
   world.water -= WATER_COST;
   bed.watered = true;
+  waterSoil(world.soil, bedIndex);
   world.watering = 1;
+  const c = bedCenter(bedIndex);
+  addPopup(world, c.x, c.y - 14, "Watered: " + moistureLabel(world.soil, bedIndex), "#a5d8ff", 13, 1.0, false, 16);
   return EVENT_WATER | addMeter(world, 1);
 }
 
@@ -272,9 +285,12 @@ function endDay(world) {
       bed.watered = false;
       continue;
     }
-    if (!bed.watered) continue;
+    // Growth follows soil moisture, which carries across days: soaked
+    // soil grows two steps, damp or moist soil one, dry soil none.
+    const steps0 = moistureSteps(world.soil, i);
+    if (steps0 === 0) continue;
     const oldStage = stageOf(bed.crop);
-    let steps = 1;
+    let steps = steps0;
     if (CROPS[bed.crop.type].season === oldSeason) steps += 1;
     if (world.thumbActive) steps += 1;
     bed.crop.growth += steps;
@@ -282,7 +298,11 @@ function endDay(world) {
     if (oldStage < 3 && stageOf(bed.crop) === 3 && world.rng.chance(GOLDEN_CHANCE)) {
       bed.golden = true;
     }
-    bed.watered = false;
+  }
+  // Soil dries one step overnight; a bed stays watered while it is moist.
+  dryOneDay(world.soil);
+  for (let i = 0; i < world.beds.length; i++) {
+    world.beds[i].watered = !!world.beds[i].crop && moistureOf(world.soil, i) > 0;
   }
 
   // Weeds: one random empty bed.
@@ -323,8 +343,11 @@ function endDay(world) {
     events |= EVENT_RAIN;
   }
   if (world.rainy) {
-    for (const bed of world.beds) {
-      if (bed.crop) bed.watered = true;
+    for (let i = 0; i < world.beds.length; i++) {
+      if (world.beds[i].crop) {
+        world.beds[i].watered = true;
+        soakSoil(world.soil, i);
+      }
     }
     world.water = WATER_MAX;
   }
@@ -342,6 +365,34 @@ function endDay(world) {
   }
 
   let summary = "Day " + world.dayIndex + ": " + grown + " crop" + (grown === 1 ? "" : "s") + " grew";
+  let ready = 0;
+  for (const bed of world.beds) {
+    if (bed.crop && stageOf(bed.crop) === 3) ready += 1;
+  }
+  if (ready > 0) summary += ", " + ready + " ready to harvest";
+  // The bee visits one growing bed and helps it grow one extra step.
+  const beeCandidates = [];
+  for (let i = 0; i < world.beds.length; i++) {
+    const bed = world.beds[i];
+    if (!bed.crop || bed.weed || bed.pest) continue;
+    const s = stageOf(bed.crop);
+    if (s === 1 || s === 2) beeCandidates.push(i);
+  }
+  const beeBed = pickBeeBed(world.rng, beeCandidates);
+  if (beeBed >= 0) {
+    const bed = world.beds[beeBed];
+    world.bee.bed = beeBed;
+    world.bee.crop = bed.crop.type;
+    if (stageOf(bed.crop) < 3) {
+      bed.crop.growth += 1;
+      const c = bedCenter(beeBed);
+      addPopup(world, c.x, c.y - 14, "Bee helped the " + CROPS[bed.crop.type].plural + "!", "#ffd43b", 13, 1.4, false, 16);
+    }
+    summary += ", bee visited the " + CROPS[bed.crop.type].plural;
+  } else {
+    world.bee.bed = -1;
+    world.bee.crop = "";
+  }
   if (weeds > 0) summary += ", 1 weed sprouted";
   if (pestText) summary += ". " + pestText;
   if (world.rainy) summary = "Rainy day: free watering! " + summary;

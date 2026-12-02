@@ -6,6 +6,7 @@ import {
   BASKET_X, WATER_X, WATER_BAR_X, WATER_BAR_W, BUY_X, BUY_Y, BUY_W, BUY_H,
 } from "./config.js";
 import { bedRect, bedCenter, bedNearGardener, stageOf, seasonIndexOf, dayNumberOf } from "./world.js";
+import { moistureOf } from "./soil.js";
 
 // Harvest count as displayed: never above the goal.
 export function harvestDisplayCount(world) {
@@ -104,7 +105,7 @@ function drawCropIcon(ctx, type, x, y, s) {
     ctx.beginPath();
     ctx.arc(x, y, s * 0.5, -Math.PI / 2, Math.PI / 2);
     ctx.stroke();
-  } else {
+  } else if (type === "sunflower") {
     ctx.fillStyle = def.colour;
     ctx.beginPath();
     ctx.arc(x, y, s, 0, Math.PI * 2);
@@ -112,6 +113,18 @@ function drawCropIcon(ctx, type, x, y, s) {
     ctx.fillStyle = "#7a4a12";
     ctx.beginPath();
     ctx.arc(x, y, s * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Berry: a small cluster of purple berries.
+    ctx.fillStyle = def.colour;
+    for (const [dx, dy] of [[-4, -3], [4, -3], [0, 4]]) {
+      ctx.beginPath();
+      ctx.arc(x + dx, y + dy, s * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = def.leaf;
+    ctx.beginPath();
+    ctx.arc(x, y - s, 2, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -177,6 +190,20 @@ function drawCropStage(ctx, crop, cx, cy, time) {
       ctx.ellipse(cx - 8, cy - 2, 14, 6, -0.2, 0, Math.PI * 2);
       ctx.ellipse(cx + 8, cy - 2, 14, 6, 0.2, 0, Math.PI * 2);
       ctx.fill();
+    } else if (crop.type === "berry") {
+      // Berry: leafy bush with tiny purple buds.
+      ctx.fillStyle = leaf;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 4, 18, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - 8, cy - 2, 12, 6, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(cx + 8, cy - 2, 12, 6, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = def.colour;
+      for (const [dx, dy] of [[-6, -6], [6, -6], [0, -10]]) {
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy + dy, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       // Sunflower: tall stem with a small bud disc at top.
       ctx.strokeStyle = leaf;
@@ -239,6 +266,21 @@ function drawCropStage(ctx, crop, cx, cy, time) {
     ctx.arc(cx, cy + 2, 8, -Math.PI / 2, Math.PI / 2);
     ctx.arc(cx, cy + 2, 8, Math.PI / 2, Math.PI * 1.5);
     ctx.stroke();
+  } else if (crop.type === "berry") {
+    ctx.fillStyle = leaf;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 6, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = def.colour;
+    for (const [dx, dy] of [[-10, -4], [0, -10], [10, -4], [-5, 6], [5, 6]]) {
+      ctx.beginPath();
+      ctx.arc(cx + dx, cy + dy, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#d0bfff";
+    ctx.beginPath();
+    ctx.arc(cx, cy - 10, 2, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.strokeStyle = leaf;
     ctx.lineWidth = 3;
@@ -310,6 +352,22 @@ function drawBed(ctx, world, index, isTarget) {
   ctx.strokeStyle = PALETTE.soilEdge;
   ctx.lineWidth = 1;
   ctx.stroke();
+  // Soil moisture dots, top left of the bed: filled droplets are the
+  // moisture that carries into the next days, empty dots are dry soil.
+  const moist = moistureOf(world.soil, index);
+  for (let d = 0; d < 3; d++) {
+    const dx = r.x + 11 + d * 9;
+    const dy = r.y + 11 + yOff;
+    if (d < moist) {
+      drawDroplet(ctx, dx, dy, 3.5, PALETTE.water);
+    } else {
+      ctx.strokeStyle = "rgba(255,248,231,0.55)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
   if (isTarget) {
     ctx.strokeStyle = PALETTE.gold;
     ctx.lineWidth = 3;
@@ -434,6 +492,34 @@ function drawGardener(ctx, world) {
     ctx.arc(gx - 16, gy + 8, 6, Math.PI, 0);
     ctx.fill();
   }
+}
+
+function drawBee(ctx, world) {
+  const bee = world.bee;
+  if (!bee || bee.bed < 0 || !world.beds[bee.bed] || !world.beds[bee.bed].crop) return;
+  const r = bedRect(bee.bed);
+  const wob = world.reducedMotion ? 0 : Math.sin(world.time * 3) * 4;
+  const bx = r.x + r.w / 2 + 34 + wob;
+  const by = r.y + 14 + (world.reducedMotion ? 0 : Math.cos(world.time * 2.4) * 3);
+  // Wings.
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.beginPath();
+  ctx.ellipse(bx - 3, by - 5, 5, 3, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(bx + 3, by - 5, 5, 3, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Striped body.
+  ctx.fillStyle = "#ffd43b";
+  ctx.beginPath();
+  ctx.ellipse(bx, by, 7, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#3d2b1f";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(bx - 2, by - 4);
+  ctx.lineTo(bx - 2, by + 4);
+  ctx.moveTo(bx + 2, by - 4);
+  ctx.lineTo(bx + 2, by + 4);
+  ctx.stroke();
 }
 
 function drawCloud(ctx, x, y) {
@@ -653,7 +739,7 @@ function drawInventory(ctx, world) {
   ctx.textAlign = "left";
   ctx.fillText("click a packet to buy more", 16, 410);
   ctx.textAlign = "center";
-  ctx.fillText("Arrows move   Space plant   W water   E harvest   Q weed   B buy   1-4 select   P pause   M mute", 640, 410);
+  ctx.fillText("Arrows move   Space plant   W water   E harvest   Q weed   B buy   1-5 select   P pause   M mute", 640, 410);
   if (world.bestScore > 0) {
     ctx.textAlign = "right";
     ctx.fillText("Best: " + world.bestScore + " pts", 1264, 410);
@@ -672,19 +758,19 @@ function drawInventory(ctx, world) {
     ctx.lineWidth = selected ? 3 : 1;
     roundRect(ctx, x, y, PACKET_W, PACKET_H, 8);
     ctx.stroke();
-    drawCropIcon(ctx, key, x + 16, y + 18, 7);
+    drawCropIcon(ctx, key, x + 14, y + 18, 7);
     ctx.fillStyle = PALETTE.ink;
-    ctx.font = "bold 13px " + FONT;
+    ctx.font = "bold 12px " + FONT;
     ctx.textAlign = "left";
-    ctx.fillText(def.name, x + 32, y + 22);
+    ctx.fillText(def.name, x + 28, y + 22);
     ctx.fillStyle = PALETTE.hint;
     ctx.font = "10px " + FONT;
     ctx.textAlign = "right";
     ctx.fillText("[" + (i + 1) + "]", x + PACKET_W - 8, y + 16);
     ctx.fillStyle = PALETTE.ink;
-    ctx.font = "11px " + FONT;
+    ctx.font = "10px " + FONT;
     ctx.textAlign = "left";
-    ctx.fillText("x" + world.seeds[key] + " · " + def.price + "c · sells " + def.sell + "c · " + def.days + "d", x + 10, y + 40);
+    ctx.fillText("x" + world.seeds[key] + " · " + def.price + "c · " + def.sell + "c · " + def.days + "d", x + 8, y + 40);
     ctx.fillStyle = PALETTE.hint;
     ctx.font = "10px " + FONT;
     ctx.fillText(SEASONS[def.season].name, x + 10, y + 52);
@@ -696,7 +782,7 @@ function drawInventory(ctx, world) {
   ctx.fillText("Basket", BASKET_X, 432);
   for (let i = 0; i < CROP_ORDER.length; i++) {
     const key = CROP_ORDER[i];
-    const bx = BASKET_X + i * 60;
+    const bx = BASKET_X + i * 48;
     drawCropIcon(ctx, key, bx + 8, 452, 6);
     ctx.fillStyle = PALETTE.ink;
     ctx.font = "12px " + FONT;
@@ -747,7 +833,7 @@ function drawTitlePanel(ctx) {
   ctx.fillText("A cozy gardening game", 640, 128);
   ctx.font = "13px " + FONT;
   ctx.fillText("Plant seeds, water them, harvest 12 crops in 28 days.", 640, 152);
-  ctx.fillText("Sun mark: in season, grows an extra stage.", 640, 172);
+  ctx.fillText("Sun mark: in season, grows an extra stage. Berries grow in Winter only.", 640, 172);
   ctx.fillText("Arrows or click to move. Space plant, W water, E harvest, Q weed.", 640, 192);
   // Start pill floating over the garden, below the banner.
   ctx.fillStyle = PALETTE.gold;
@@ -861,6 +947,7 @@ export function renderGame(ctx, world, screen) {
     drawBed(ctx, world, i, i === target);
   }
   drawGardener(ctx, world);
+  drawBee(ctx, world);
   // Ambient particles drift across the garden, over the beds, so they read.
   drawAmbient(ctx, world, season);
   drawRain(ctx, world);

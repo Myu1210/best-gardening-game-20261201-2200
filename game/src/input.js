@@ -39,7 +39,7 @@ export function createInput(canvas) {
   }
 
   function onKeyDown(e) {
-    const gameKeys = ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "KeyB", "KeyP", "KeyM", "Escape", "Enter", "Digit1", "Digit2", "Digit3", "Digit4"];
+    const gameKeys = ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "KeyE", "KeyQ", "KeyB", "KeyP", "KeyM", "Escape", "Enter", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5"];
     if (gameKeys.includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     input.keys.add(e.code);
@@ -58,7 +58,7 @@ export function createInput(canvas) {
       input.queued.pause = true;
     } else if (e.code === "KeyM") {
       input.queued.mute = true;
-    } else if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3" || e.code === "Digit4") {
+    } else if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3" || e.code === "Digit4" || e.code === "Digit5") {
       input.queued.select = CROP_ORDER[Number(e.code.slice(5)) - 1];
     }
   }
