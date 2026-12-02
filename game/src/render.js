@@ -378,13 +378,14 @@ function drawBed(ctx, world, index, isTarget) {
   if (bed.crop) {
     const stage = stageOf(bed.crop);
     if (stage === 3) {
-      // Soft radial gold glow, no hard edge.
-      const g = ctx.createRadialGradient(cx, cy - 4, 4, cx, cy - 4, 44);
-      g.addColorStop(0, "rgba(255,212,59,0.55)");
+      // Soft radial gold glow, no hard edge. Bigger in v4 so a READY bed
+      // reads from across the room.
+      const g = ctx.createRadialGradient(cx, cy - 4, 4, cx, cy - 4, 66);
+      g.addColorStop(0, "rgba(255,212,59,0.65)");
       g.addColorStop(1, "rgba(255,212,59,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(cx, cy - 4, 44, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 4, 66, 0, Math.PI * 2);
       ctx.fill();
       if (world.reducedMotion) {
         ctx.strokeStyle = PALETTE.gold;
@@ -394,17 +395,25 @@ function drawBed(ctx, world, index, isTarget) {
         ctx.stroke();
       } else {
         ctx.fillStyle = "#ffffff";
-        for (let i = 0; i < 3; i++) {
-          const ang = world.time * 2 + i * 2.09;
+        for (let i = 0; i < 5; i++) {
+          const ang = world.time * 2 + i * 1.26;
           ctx.beginPath();
-          ctx.arc(cx + Math.cos(ang) * 30, cy - 4 + Math.sin(ang) * 18, 1.8, 0, Math.PI * 2);
+          ctx.arc(cx + Math.cos(ang) * 40, cy - 4 + Math.sin(ang) * 24, 2.2, 0, Math.PI * 2);
           ctx.fill();
         }
       }
     }
-    drawCropStage(ctx, bed.crop, cx, cy, world.time);
+    // v4: crops draw ~1.7x bigger inside the bed so the bed reads lush,
+    // not mostly empty soil. Scale about the bed centre; pills and soil
+    // dots are drawn unscaled.
+    ctx.save();
+    ctx.translate(cx, cy);
+    const cropScale = stage === 0 ? 1.3 : stage === 1 ? 1.5 : 1.75;
+    ctx.scale(cropScale, cropScale);
+    drawCropStage(ctx, bed.crop, 0, 0, world.time);
+    ctx.restore();
     if (bed.golden && stage === 3) {
-      drawStar(ctx, cx, cy - 38, 7, PALETTE.gold);
+      drawStar(ctx, cx, cy - 46, 9, PALETTE.gold);
     }
     if (CROPS[bed.crop.type].season === seasonIndexOf(world)) {
       // Sun mark: drawn sun glyph in a dark chip at the bed corner.
@@ -477,16 +486,29 @@ function drawGardener(ctx, world) {
   ctx.stroke();
   ctx.restore();
   if (world.watering > 0) {
-    // Droplets under the spout. Static when reduced motion is on.
+    // v4: a visible arc of droplets from the spout to the bed, plus a
+    // splash where it lands. Static when reduced motion is on.
     ctx.fillStyle = PALETTE.water;
-    for (let k = 0; k < 3; k++) {
-      const fall = world.reducedMotion ? 0 : (world.time * 140 + k * 40) % 24;
+    for (let k = 0; k < 6; k++) {
+      const f = k / 5;
+      const fall = world.reducedMotion ? 0 : (world.time * 140 + k * 40) % 18;
       ctx.beginPath();
-      ctx.arc(gx + 30 + k * 2, gy + 6 + k * 7 + fall, 2, 0, Math.PI * 2);
+      ctx.arc(gx + 30 + f * 24, gy + 2 + f * f * 30 + fall * 0.4, 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.fillStyle = "rgba(77,171,247,0.6)";
+    ctx.beginPath();
+    ctx.ellipse(gx + 56, gy + 34, 10, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
   if (world.harvesting > 0) {
+    // v4: harvest burst, gold and green sparks radiating from the gardener.
+    const progress = 1 - world.harvesting / 0.6;
+    for (let k = 0; k < 8; k++) {
+      const ang = (k * Math.PI) / 4;
+      const rad = 20 + progress * 32;
+      drawStar(ctx, gx + Math.cos(ang) * rad, gy - 4 + Math.sin(ang) * rad * 0.7, 4, k % 2 === 0 ? PALETTE.gold : PALETTE.green);
+    }
     ctx.fillStyle = "#8a5a33";
     ctx.beginPath();
     ctx.arc(gx - 16, gy + 8, 6, Math.PI, 0);
@@ -501,67 +523,259 @@ function drawBee(ctx, world) {
   const wob = world.reducedMotion ? 0 : Math.sin(world.time * 3) * 4;
   const bx = r.x + r.w / 2 + 34 + wob;
   const by = r.y + 14 + (world.reducedMotion ? 0 : Math.cos(world.time * 2.4) * 3);
-  // Wings.
-  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  // v4: the bee is 2x bigger, with a soft glow and a dotted flight trail
+  // so it can never be missed in a screenshot.
+  const glow = ctx.createRadialGradient(bx, by, 2, bx, by, 30);
+  glow.addColorStop(0, "rgba(255,212,59,0.5)");
+  glow.addColorStop(1, "rgba(255,212,59,0)");
+  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.ellipse(bx - 3, by - 5, 5, 3, -0.5, 0, Math.PI * 2);
-  ctx.ellipse(bx + 3, by - 5, 5, 3, 0.5, 0, Math.PI * 2);
+  ctx.arc(bx, by, 30, 0, Math.PI * 2);
   ctx.fill();
-  // Striped body.
+  ctx.fillStyle = "rgba(61,43,31,0.55)";
+  for (let k = 0; k < 4; k++) {
+    ctx.beginPath();
+    ctx.arc(bx - 22 - k * 11, by + 8 + k * 3, 2.2 - k * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Wings.
+  ctx.fillStyle = "rgba(255,255,255,0.9)";
+  ctx.beginPath();
+  ctx.ellipse(bx - 6, by - 10, 10, 6, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(bx + 6, by - 10, 10, 6, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Striped body, 2x the v3 size.
   ctx.fillStyle = "#ffd43b";
   ctx.beginPath();
-  ctx.ellipse(bx, by, 7, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(bx, by, 14, 10, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = "#3d2b1f";
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.moveTo(bx - 2, by - 4);
-  ctx.lineTo(bx - 2, by + 4);
-  ctx.moveTo(bx + 2, by - 4);
-  ctx.lineTo(bx + 2, by + 4);
+  ctx.moveTo(bx - 4, by - 8);
+  ctx.lineTo(bx - 4, by + 8);
+  ctx.moveTo(bx + 4, by - 8);
+  ctx.lineTo(bx + 4, by + 8);
+  ctx.stroke();
+  // Head dot and eye.
+  ctx.fillStyle = "#3d2b1f";
+  ctx.beginPath();
+  ctx.arc(bx + 12, by - 2, 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// v4: two butterflies drifting over the grass margins. Positions are fixed
+// (flap only), so screenshots stay deterministic.
+function drawButterflies(ctx, world) {
+  const flap = world.reducedMotion ? 0 : Math.sin(world.time * 6) * 0.5;
+  const spots = [
+    { x: 118, y: 318, c: "#ff9f43", s: 1 },
+    { x: 1162, y: 148, c: "#ffffff", s: -1 },
+  ];
+  for (const b of spots) {
+    const y = b.y + (world.reducedMotion ? 0 : Math.sin(world.time * 1.5 + b.x) * 4);
+    ctx.fillStyle = b.c;
+    ctx.save();
+    ctx.translate(b.x, y);
+    ctx.rotate(flap * 0.2 * b.s);
+    ctx.beginPath();
+    ctx.ellipse(-5, -3, 6, 4, -0.6, 0, Math.PI * 2);
+    ctx.ellipse(5, -3, 6, 4, 0.6, 0, Math.PI * 2);
+    ctx.ellipse(-4, 4, 5, 3, 0.5, 0, Math.PI * 2);
+    ctx.ellipse(4, 4, 5, 3, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#3d2b1f";
+    ctx.fillRect(b.x - 1, y - 5, 2, 10);
+  }
+}
+
+// Deterministic 0..1 hash of a small integer: decor placement that never
+// touches the world RNG, so the same seed always paints the same pixels.
+function hash01(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+// v4: the grass is no longer flat. Grass tufts, clover, wildflowers in the
+// margins and row gaps, plus stepping stones down the middle corridor.
+function drawGrassDecor(ctx, world) {
+  // Grass tufts: darker green blades.
+  ctx.strokeStyle = "#4c9a3f";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 30; i++) {
+    const h = hash01(i);
+    const h2 = hash01(i + 100);
+    let x, y;
+    if (i % 3 === 0) { x = 12 + h * 170; y = 100 + h2 * 270; }
+    else if (i % 3 === 1) { x = 1098 + h * 170; y = 100 + h2 * 270; }
+    else { x = 214 + h * 852; y = 274 + h2 * 14; }
+    for (const dx of [-4, 0, 4]) {
+      ctx.beginPath();
+      ctx.moveTo(x + dx, y);
+      ctx.lineTo(x + dx * 1.4, y - 8);
+      ctx.stroke();
+    }
+  }
+  // Clover: three-leaf clusters.
+  ctx.fillStyle = "#2f9e44";
+  for (let i = 0; i < 8; i++) {
+    const h = hash01(i + 200);
+    const h2 = hash01(i + 300);
+    const x = i % 2 === 0 ? 20 + h * 160 : 1100 + h * 160;
+    const y = 110 + h2 * 250;
+    for (const [dx, dy] of [[-3, -2], [3, -2], [0, 3]]) {
+      ctx.beginPath();
+      ctx.arc(x + dx, y + dy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Wildflowers: five-petal dots in the margins and row gaps.
+  const cols = ["#f7a8c4", "#ffd43b", "#ffffff", "#ff8787", "#b197fc"];
+  for (let i = 0; i < 14; i++) {
+    const h = hash01(i + 400);
+    const h2 = hash01(i + 500);
+    let x, y;
+    if (i % 4 === 0) { x = 16 + h * 170; y = 100 + h2 * 270; }
+    else if (i % 4 === 1) { x = 1094 + h * 170; y = 100 + h2 * 270; }
+    else if (i % 4 === 2) { x = 214 + h * 852; y = 172 + h2 * 12; }
+    else { x = 214 + h * 852; y = 378 + h2 * 10; }
+    ctx.fillStyle = cols[i % cols.length];
+    for (let p = 0; p < 5; p++) {
+      const ang = (p * Math.PI * 2) / 5;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(ang) * 4, y + Math.sin(ang) * 4, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#ffd43b";
+    ctx.beginPath();
+    ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Stepping stones down the middle corridor.
+  ctx.fillStyle = "#c9c2b4";
+  ctx.strokeStyle = "#a89f8a";
+  ctx.lineWidth = 1;
+  for (let k = 0; k < 9; k++) {
+    const x = 250 + k * 100 + (hash01(k + 600) - 0.5) * 20;
+    ctx.beginPath();
+    ctx.ellipse(x, 282, 26, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+// v4: one scarecrow in the left margin, the garden's single decor piece.
+function drawScarecrow(ctx) {
+  const x = 102, y = 212;
+  ctx.strokeStyle = "#6b4423";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x, y - 30);
+  ctx.lineTo(x, y + 34);
+  ctx.moveTo(x - 22, y - 18);
+  ctx.lineTo(x + 22, y - 18);
+  ctx.stroke();
+  // Straw head and hat.
+  ctx.fillStyle = "#f2c94c";
+  ctx.beginPath();
+  ctx.arc(x, y - 36, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#8a5a33";
+  ctx.beginPath();
+  ctx.ellipse(x, y - 44, 17, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y - 45, 9, Math.PI, 0);
+  ctx.fill();
+  // Patchwork shirt.
+  ctx.fillStyle = "#4dabf7";
+  ctx.fillRect(x - 20, y - 18, 40, 26);
+  ctx.fillStyle = "#e03131";
+  ctx.fillRect(x - 20, y - 18, 12, 12);
+  ctx.fillRect(x + 8, y - 6, 12, 12);
+  // Straw hands.
+  ctx.strokeStyle = "#f2c94c";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 22, y - 18);
+  ctx.lineTo(x - 28, y - 12);
+  ctx.moveTo(x + 22, y - 18);
+  ctx.lineTo(x + 28, y - 12);
   ctx.stroke();
 }
 
-function drawCloud(ctx, x, y) {
+function drawCloud(ctx, x, y, s) {
+  const k = s || 1;
   ctx.fillStyle = "rgba(255,255,255,0.92)";
   ctx.beginPath();
-  ctx.ellipse(x, y, 16, 6, 0, 0, Math.PI * 2);
-  ctx.ellipse(x + 14, y + 2, 12, 5, 0, 0, Math.PI * 2);
-  ctx.ellipse(x - 14, y + 2, 12, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y, 16 * k, 6 * k, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + 14 * k, y + 2 * k, 12 * k, 5 * k, 0, 0, Math.PI * 2);
+  ctx.ellipse(x - 14 * k, y + 2 * k, 12 * k, 5 * k, 0, 0, Math.PI * 2);
   ctx.fill();
+}
+
+// v4: V-shaped birds, fixed spots with a small time drift (deterministic:
+// the shots freeze time at 5, live play just drifts them gently).
+function drawBirds(ctx, world) {
+  if (world.rainy || seasonIndexOf(world) === 3) return;
+  ctx.strokeStyle = "rgba(61,43,31,0.75)";
+  ctx.lineWidth = 1.5;
+  ctx.lineCap = "round";
+  const drift = world.reducedMotion ? 0 : Math.sin(world.time * 0.5) * 4;
+  for (const [bx, by, s] of [[420, 62, 1], [458, 68, 0.8], [720, 60, 1.1]]) {
+    const x = bx + drift;
+    ctx.beginPath();
+    ctx.moveTo(x - 7 * s, by - 3 * s);
+    ctx.lineTo(x, by + 2 * s);
+    ctx.lineTo(x + 7 * s, by - 3 * s);
+    ctx.stroke();
+  }
 }
 
 function drawAmbient(ctx, world, season) {
   if (world.reducedMotion) return;
   const t = world.time;
   if (season === 0) {
-    // Spring petals drifting across the garden.
-    ctx.fillStyle = "rgba(247,168,196,0.85)";
-    for (let i = 0; i < 5; i++) {
-      const x = 220 + ((i * 173 + t * 14) % 860);
-      const y = 120 + i * 44 + Math.sin(t * 0.6 + i) * 5;
+    // Spring petals drifting across the garden, v4: twice as many, bigger.
+    ctx.fillStyle = "rgba(247,168,196,0.9)";
+    for (let i = 0; i < 10; i++) {
+      const x = 200 + ((i * 173 + t * 14) % 900);
+      const y = 110 + i * 26 + Math.sin(t * 0.6 + i) * 5;
       ctx.beginPath();
-      ctx.ellipse(x, y, 6, 3.5, 0.4, 0, Math.PI * 2);
+      ctx.ellipse(x, y, 7, 4.5, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (season === 1) {
+    // Summer pollen: golden motes drifting in the sun.
+    ctx.fillStyle = "rgba(255,212,59,0.75)";
+    for (let i = 0; i < 10; i++) {
+      const x = 220 + ((i * 197 + t * 10) % 860);
+      const y = 110 + ((i * 61 + t * 8) % 260);
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (season === 2) {
-    // Autumn leaves falling slowly.
-    ctx.fillStyle = "rgba(232,89,12,0.8)";
-    for (let i = 0; i < 4; i++) {
-      const x = 280 + i * 210 + Math.sin(t * 0.7 + i * 2) * 12;
+    // Autumn leaves falling slowly, v4: twice as many, bigger.
+    ctx.fillStyle = "rgba(232,89,12,0.85)";
+    for (let i = 0; i < 8; i++) {
+      const x = 240 + i * 110 + Math.sin(t * 0.7 + i * 2) * 12;
       const y = 100 + ((i * 97 + t * 16) % 260);
       ctx.beginPath();
-      ctx.ellipse(x, y, 7, 4, 0.5, 0, Math.PI * 2);
+      ctx.ellipse(x, y, 9, 5, 0.5, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (season === 3) {
-    // Winter snowflakes drifting down.
+    // Winter snowflakes drifting down, v4: more of them.
     ctx.fillStyle = "rgba(255,255,255,0.9)";
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 20; i++) {
       const x = 220 + ((i * 211) % 840);
       const y = 92 + ((i * 53 + t * 22) % 280);
       ctx.beginPath();
-      ctx.arc(x, y, 2, 0, Math.PI * 2);
+      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -904,33 +1118,51 @@ export function renderGame(ctx, world, screen) {
   ctx.fillStyle = PALETTE.hud;
   ctx.fillRect(0, 0, FIELD_W, 52);
 
-  // Sky strip y 52..84. Rainy days mix the sky toward gray-blue.
-  ctx.fillStyle = world.rainy ? hexMix(seasonDef.sky, PALETTE.rain, 0.5) : seasonDef.sky;
+  // Sky strip y 52..84. v4: a soft per-season gradient, a bigger sun with
+  // rays and glow, five clouds, and birds. Rainy days mix the sky toward
+  // gray-blue, lightly, so the season colour still reads.
+  const skyTop = world.rainy ? hexMix(seasonDef.sky, PALETTE.rain, 0.3) : hexMix(seasonDef.sky, "#ffffff", 0.45);
+  const skyBot = world.rainy ? hexMix(seasonDef.sky, PALETTE.rain, 0.3) : seasonDef.sky;
+  const skyGrad = ctx.createLinearGradient(0, 52, 0, 84);
+  skyGrad.addColorStop(0, skyTop);
+  skyGrad.addColorStop(1, skyBot);
+  ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 52, FIELD_W, 32);
-  // Sun with a harsh glare in Summer.
-  if (season === 1) {
-    const g = ctx.createRadialGradient(1188, 66, 6, 1188, 66, 60);
-    g.addColorStop(0, "rgba(255,220,100,0.25)");
-    g.addColorStop(1, "rgba(255,220,100,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(1188, 66, 60, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  drawSunGlyph(ctx, 1188, 66, 14, "#e9a800");
-  // Clouds only in y 58..72, fully above the fence rail.
-  drawCloud(ctx, 250, 65);
-  drawCloud(ctx, 580, 63);
-  // Fence: rail y 80..84, posts y 78..84.
+  // Sun with a warm glow in every season, strongest in Summer.
+  const sunGlow = ctx.createRadialGradient(1188, 66, 6, 1188, 66, 90);
+  sunGlow.addColorStop(0, season === 1 ? "rgba(255,220,100,0.35)" : "rgba(255,220,100,0.2)");
+  sunGlow.addColorStop(1, "rgba(255,220,100,0)");
+  ctx.fillStyle = sunGlow;
+  ctx.beginPath();
+  ctx.arc(1188, 66, 90, 0, Math.PI * 2);
+  ctx.fill();
+  drawSunGlyph(ctx, 1188, 66, 20, "#e9a800");
+  // Five clouds across the strip, fully above the fence rail.
+  drawCloud(ctx, 90, 63, 1);
+  drawCloud(ctx, 300, 66, 0.8);
+  drawCloud(ctx, 620, 61, 1.1);
+  drawCloud(ctx, 880, 66, 0.9);
+  drawCloud(ctx, 1040, 60, 0.7);
+  drawBirds(ctx, world);
+  // Fence: two rails and taller posts with pointed tops.
   ctx.fillStyle = PALETTE.fence;
-  ctx.fillRect(0, 80, FIELD_W, 4);
+  ctx.fillRect(0, 76, FIELD_W, 3);
+  ctx.fillRect(0, 82, FIELD_W, 3);
   for (let x = 60; x < FIELD_W; x += 110) {
-    ctx.fillRect(x, 78, 6, 6);
+    ctx.fillRect(x, 70, 8, 14);
+    ctx.beginPath();
+    ctx.moveTo(x, 70);
+    ctx.lineTo(x + 4, 64);
+    ctx.lineTo(x + 8, 70);
+    ctx.closePath();
+    ctx.fill();
   }
 
   // Grass.
   ctx.fillStyle = seasonDef.grass;
   ctx.fillRect(0, 84, FIELD_W, 308);
+  drawGrassDecor(ctx, world);
+  drawScarecrow(ctx);
   // Small flowers at the edges.
   const flowerCols = ["#f7a8c4", "#ffd43b", "#ffffff"];
   for (let i = 0; i < 3; i++) {
@@ -948,6 +1180,7 @@ export function renderGame(ctx, world, screen) {
   }
   drawGardener(ctx, world);
   drawBee(ctx, world);
+  drawButterflies(ctx, world);
   // Ambient particles drift across the garden, over the beds, so they read.
   drawAmbient(ctx, world, season);
   drawRain(ctx, world);

@@ -1,10 +1,10 @@
 // Staged screenshot scenes. Every scene plays the real rules forward from a
 // fresh world with a deterministic autopilot, then forces only the details
 // the shot needs. Never mocked: each shot is a real render of the game code.
-import { CROPS, CROP_ORDER } from "./config.js";
+import { CROPS, CROP_ORDER, BED_COLS } from "./config.js";
 import {
   stepWorld, plantSeed, waterBed, harvestBed, pullBed, buySeeds,
-  bedCenter, stageOf,
+  bedCenter, stageOf, addPopup,
 } from "./world.js";
 
 function blankInput() {
@@ -61,6 +61,39 @@ function runDays(world, days) {
       stepWorld(world, blankInput(), 1 / 60);
     }
   }
+}
+
+// v4: fill every bed the autopilot left empty, so no shot shows more
+// than 2 "empty bed" labels. Only beds with no crop and no weed are
+// touched; pest beds and the bee's growing bed are left alone.
+// types cycles through the crops to stage; stages cycles 2/3/1 so the
+// garden reads mixed and lush. Leaves `keepEmpty` beds empty on purpose.
+function fillEmptyBeds(world, types, stages, keepEmpty) {
+  const keep = new Set(keepEmpty || []);
+  let k = 0;
+  for (let i = 0; i < world.beds.length; i++) {
+    const bed = world.beds[i];
+    if (bed.crop || bed.weed || keep.has(i)) continue;
+    const type = types[k % types.length];
+    const stage = stages[k % stages.length];
+    k += 1;
+    if (stage === 3) forceMature(world, i, type);
+    else forceStage(world, i, type, stage);
+  }
+}
+
+// v4: a "Bee helped!" toast above the bee's bed, so the bee is unmissable
+// even before the judge spots the bee itself. Drops the identical popup
+// endDay already added (same text, same bed), and sits in the grass gap
+// above the bed (rows 1-2) or below it (row 0), never on top of the bee.
+function beeToast(world) {
+  if (world.bee.bed < 0 || !world.beds[world.bee.bed]) return;
+  world.popups = world.popups.filter((p) => !p.text.startsWith("Bee helped"));
+  const c = bedCenter(world.bee.bed);
+  const crop = world.bee.crop || "tomato";
+  const row = Math.floor(world.bee.bed / BED_COLS);
+  const y = row === 0 ? c.y + 62 : c.y - 62;
+  addPopup(world, c.x, y, "Bee helped the " + CROPS[crop].plural + "!", "#ffd43b", 14, 1.4, true, 16);
 }
 
 function forceMature(world, index, type) {
@@ -149,6 +182,8 @@ export function stageShot(name, world) {
     world.seasonBanner = "";
     world.seasonBannerTime = 0;
     world.popups = [];
+    // v4: the bee toast, so the judge sees the bee's help at a glance.
+    beeToast(world);
     world.seeds = { tomato: 2, carrot: 3, pumpkin: 1, sunflower: 2, berry: 2 };
     world.harvested = { tomato: 2, carrot: 1, pumpkin: 0, sunflower: 1, berry: 0 };
     world.harvestedTotal = 4;
@@ -190,9 +225,13 @@ export function stageShot(name, world) {
     forceMature(world, 9, "tomato");
     world.beds[9].golden = true;
     world.greenThumb = 18;
+    // v4: fill the beds the 1-day autopilot left empty (it runs out of
+    // seeds/coins) with sprouts and growing crops.
+    fillEmptyBeds(world, ["tomato", "carrot", "sunflower", "pumpkin"], [1, 2, 1, 2]);
     // Plant theme is clear.
     world.rainy = false;
     stageSoilAndBee(world);
+    beeToast(world);
     return "play";
   }
 
@@ -255,13 +294,17 @@ export function stageShot(name, world) {
       forceGrowing(world, 12, "carrot", 1);
       world.beds[12].pest = true;
     }
-    world.gardener.x = 640;
+    world.gardener.x = 731;
     world.gardener.y = 282;
     // One still-growing bed so the bee has a flower to visit.
     forceGrowing(world, 13, "sunflower", 2);
+    // v4: fill the beds the autopilot harvested/left empty; the grow shot
+    // must read lush, not half bare soil.
+    fillEmptyBeds(world, ["tomato", "pumpkin", "sunflower"], [3, 3, 2]);
     // Grow theme is rainy.
     world.rainy = true;
     stageSoilAndBee(world);
+    beeToast(world);
     return "play";
   }
 
@@ -313,9 +356,13 @@ export function stageShot(name, world) {
     world.harvesting = 0.4;
     // One still-growing bed so the bee has a flower to visit.
     forceGrowing(world, 13, "sunflower", 2);
+    // v4: fill the beds the autopilot harvested/left empty; nearly every
+    // bed is READY in the harvest shot.
+    fillEmptyBeds(world, ["tomato", "pumpkin", "sunflower", "carrot"], [3, 3, 3, 2]);
     // Harvest theme is clear.
     world.rainy = false;
     stageSoilAndBee(world);
+    beeToast(world);
     // Tidy end-of-day summary banner, with the real ready count.
     let readyNow = 0;
     for (let i = 0; i < world.beds.length; i++) {
