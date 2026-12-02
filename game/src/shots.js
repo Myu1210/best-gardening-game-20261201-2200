@@ -178,7 +178,7 @@ export function stageShot(name, world) {
       world.beds[12].pest = true;
     }
     world.gardener.x = 640;
-    world.gardener.y = 300;
+    world.gardener.y = 284;
     return "play";
   }
 

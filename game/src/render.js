@@ -737,23 +737,25 @@ function panelShadow(ctx, x, y, w, h) {
 }
 
 function drawTitlePanel(ctx) {
-  panelShadow(ctx, 330, 78, 620, 208);
+  // Top banner, so the garden and gardener stay visible behind it.
+  panelShadow(ctx, 330, 56, 620, 154);
   ctx.fillStyle = PALETTE.ink;
   ctx.textAlign = "center";
-  ctx.font = "bold 40px " + FONT;
-  ctx.fillText("Sunny Plot", 640, 128);
-  ctx.font = "16px " + FONT;
-  ctx.fillText("A cozy gardening game", 640, 158);
-  ctx.font = "14px " + FONT;
-  ctx.fillText("Plant seeds, water them, harvest 12 crops in 28 days.", 640, 186);
-  ctx.fillText("Sun mark: in season, grows an extra stage.", 640, 208);
-  ctx.fillText("Arrows or click to move. Space plant, W water, E harvest, Q weed.", 640, 230);
+  ctx.font = "bold 36px " + FONT;
+  ctx.fillText("Sunny Plot", 640, 102);
+  ctx.font = "15px " + FONT;
+  ctx.fillText("A cozy gardening game", 640, 128);
+  ctx.font = "13px " + FONT;
+  ctx.fillText("Plant seeds, water them, harvest 12 crops in 28 days.", 640, 152);
+  ctx.fillText("Sun mark: in season, grows an extra stage.", 640, 172);
+  ctx.fillText("Arrows or click to move. Space plant, W water, E harvest, Q weed.", 640, 192);
+  // Start pill floating over the garden, below the banner.
   ctx.fillStyle = PALETTE.gold;
-  roundRect(ctx, 510, 244, 260, 34, 10);
+  roundRect(ctx, 510, 339, 260, 34, 10);
   ctx.fill();
   ctx.fillStyle = PALETTE.ink;
   ctx.font = "bold 16px " + FONT;
-  ctx.fillText("Press Space to start", 640, 266);
+  ctx.fillText("Press Space to start", 640, 361);
 }
 
 function drawPausePanel(ctx) {
